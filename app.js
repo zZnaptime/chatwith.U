@@ -1,0 +1,1413 @@
+/* =====================================================================
+   AI 캐릭터 메신저 · 앱 본체
+   - 서버 주소와 토큰을 여기 적어두면 설정 화면에서 입력하지 않아도 됩니다.
+   ===================================================================== */
+const PRESET = {
+  server: '',   // 예: 'https://syringe-chat.내이름.workers.dev'
+  token: ''     // Worker에 등록한 APP_TOKEN과 같은 값
+};
+
+const DEFAULT_SETTINGS = {
+  name: '캐릭터',
+  notifyName: '',
+  avatar: '',
+  profile: '',
+  tone: '',
+  examples: '',
+  me: '',
+  extra: '',
+  away: '갑자기 일이 생겨서 다시 연락할게!',
+  split: true,
+  proactive: true,
+  proactiveFreq: '하루 2~3회',
+  theme: 'imessage',
+  wall: '기본',
+  accent: '#007AFF',
+  decoNpc: '', decoPc: '', decoNpcR: 1, decoPcR: 1, decoSize: '보통',  // 말풍선 장식 PNG (카카오톡 테마)
+  memory: '', memSince: 0, memAt: 0                                  // 장기 기억 (오래된 대화 요약)
+};
+const SWATCHES = ['#007AFF', '#FFC633', '#FF8FAB'];   // 파랑·노랑·핑크 + 직접 고르기
+const APP_KEYS = ['theme', 'wall'];          // 모든 방 공통 설정
+const BIG_KEYS = ['avatar', 'decoNpc', 'decoPc'];        // 이미지: 설정 동기화 대신 assets로 주고받음
+const DECO_W = { '작게': 26, '보통': 34, '크게': 44 };
+const MAX_CHARS = 3;
+const CHAR_COLORS = ['#007AFF', '#FF8FAB', '#FFC633'];
+const WALLS = ['기본', '도트', '스카이'];
+
+// ------------------------------------------------------------------ state
+const $ = (s) => document.querySelector(s);
+const state = {
+  settings: null,
+  config: Object.assign({ server: PRESET.server, token: PRESET.token, userId: '' }, readLS('cc.config', {})),
+  messages: [],
+  typing: false,
+  pendingImage: null,
+  replyTimer: null,
+  replying: false,
+  draft: null,
+  wallImage: null
+};
+function newCode() {
+  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const r = crypto.getRandomValues(new Uint8Array(12));
+  const c = Array.from(r, (b) => abc[b % abc.length]).join('');
+  return c.slice(0, 4) + '-' + c.slice(4, 8) + '-' + c.slice(8);
+}
+if (!state.config.userId) {
+  state.config.userId = newCode();
+  state.config.migrated = true; // 새 기기는 올릴 옛 기록이 없습니다
+  writeLS('cc.config', state.config);
+}
+
+// ------------------------------------------------------------------ 캐릭터 (최대 3명, 방마다 하나)
+function pick(o, keys) { const r = {}; keys.forEach((k) => { if (o && k in o) r[k] = o[k]; }); return r; }
+function omit(o, keys) { const r = Object.assign({}, o); keys.forEach((k) => delete r[k]); return r; }
+function charById(id) { return state.chars.find((c) => c.id === id); }
+function viewOf(id) { return Object.assign({}, DEFAULT_SETTINGS, state.app, charById(id) || {}); }
+function refreshView() { state.settings = viewOf(state.cur); }
+function saveChars() { writeLS('cc.chars', state.chars); writeLS('cc.app', state.app); writeLS('cc.cur', state.cur); }
+function roomOf(id) { return state.rooms[id] || (state.rooms[id] = []); }
+function allMessages() { return Object.values(state.rooms).flat(); }
+function unreadOf(id) { return roomOf(id).filter((m) => m.seen === false).length; }
+function unreadOthers() { return state.chars.reduce((n, c) => n + (c.id === state.cur ? 0 : unreadOf(c.id)), 0); }
+(function loadChars() {
+  let chars = readLS('cc.chars', null), app = readLS('cc.app', null);
+  if (!Array.isArray(chars) || !chars.length) {
+    // 예전 버전(캐릭터 한 명)에서 옮겨 옴
+    const old = Object.assign({}, DEFAULT_SETTINGS, readLS('cc.settings', {}));
+    chars = [Object.assign(omit(old, APP_KEYS), { id: 'c1' })];
+    app = pick(old, APP_KEYS);
+  }
+  state.chars = chars;
+  state.app = Object.assign(pick(DEFAULT_SETTINGS, APP_KEYS), app || {});
+  state.cur = readLS('cc.cur', chars[0].id);
+  if (!charById(state.cur)) state.cur = chars[0].id;
+  state.rooms = {};
+  chars.forEach((c) => { state.rooms[c.id] = []; });
+  state.messages = state.rooms[state.cur];
+  state.view = 'room';
+  saveChars();
+  refreshView();
+})();
+
+// ------------------------------------------------------------------ storage
+function readLS(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }
+function writeLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('저장 공간이 부족합니다.'); } }
+
+let dbp = null;
+function db() {
+  if (!dbp) dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('cc', 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore('messages', { keyPath: 'id' });
+      r.result.createObjectStore('blobs', { keyPath: 'k' });
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(store, mode);
+    const out = fn(t.objectStore(store));
+    t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
+    t.onerror = () => rej(t.error);
+  });
+}
+const putMsg = (m) => tx('messages', 'readwrite', (s) => s.put(m));
+const allMsgs = () => tx('messages', 'readonly', (s) => s.getAll());
+const clearMsgs = () => tx('messages', 'readwrite', (s) => s.clear());
+const delMsgs = (ids) => tx('messages', 'readwrite', (s) => { ids.forEach((id) => s.delete(id)); });
+const putBlob = (k, v) => tx('blobs', 'readwrite', (s) => s.put({ k, v }));
+const getBlob = async (k) => { const r = await tx('blobs', 'readonly', (s) => s.get(k)); return r ? r.v : null; };
+
+// ------------------------------------------------------------------ helpers
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+function toast(t, ms = 2600) {
+  const el = $('#toast'); el.textContent = t; el.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => { el.hidden = true; }, ms);
+}
+function hhmm(ts) {
+  const d = new Date(ts); const h = d.getHours();
+  return `${h < 12 ? '오전' : '오후'} ${h % 12 === 0 ? 12 : h % 12}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+function dayKey(ts) { const d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
+const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+function dayLabelKakao(ts) { const d = new Date(ts); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일`; }
+function dayLabelIM(ts) {
+  const d = new Date(ts), now = new Date();
+  if (dayKey(ts) === dayKey(now)) return '오늘';
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (dayKey(ts) === dayKey(y)) return '어제';
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DAYS[d.getDay()]})`;
+}
+function isStandalone() { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+
+// color
+function hexRgb(hex) { const n = parseInt(hex.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function tint(rgb, k) { return 'rgb(' + rgb.map((c) => Math.round(c + (255 - c) * k)).join(',') + ')'; }
+function shade(rgb, k) { return 'rgb(' + rgb.map((c) => Math.round(c * k)).join(',') + ')'; }
+function lum(rgb) {
+  const c = rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+// image
+function loadImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('이미지를 열 수 없습니다.')); };
+    img.src = url;
+  });
+}
+async function resizeImage(file, max, quality = 0.82, square = false) {
+  const img = await loadImage(file);
+  let w = img.naturalWidth, h = img.naturalHeight, sx = 0, sy = 0, sw = w, sh = h;
+  if (square) { const m = Math.min(w, h); sx = (w - m) / 2; sy = (h - m) / 2; sw = sh = m; w = h = Math.min(m, max); }
+  else { const r = Math.min(1, max / Math.max(w, h)); w = Math.round(w * r); h = Math.round(h * r); }
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', quality);
+}
+
+// ------------------------------------------------------------------ theme
+function applyTheme(s = state.settings) {
+  const body = document.body;
+  body.classList.toggle('theme-imessage', s.theme !== 'kakao');
+  body.classList.toggle('theme-kakao', s.theme === 'kakao');
+  const rgb = hexRgb(s.accent || '#2EA3E0');
+  const L = lum(rgb);
+  const st = document.documentElement.style;
+  st.setProperty('--accent', s.accent);
+  st.setProperty('--accent-rgb', rgb.join(','));
+  st.setProperty('--accent-light', tint(rgb, 0.2));
+  st.setProperty('--accent-dark', shade(rgb, 0.87));
+  st.setProperty('--on-accent', L > 0.4 ? '#1C1C1E' : '#FFFFFF');
+  st.setProperty('--accent-ink', L > 0.4 ? '#1C1C1E' : s.accent);
+  st.setProperty('--accent-text', shade(rgb, 0.72));
+  st.setProperty('--pc-dots', 'none');
+  st.setProperty('--npc-dots', 'none');
+  // 노란색처럼 밝은 포인트 컬러면 내 말풍선 글자를 어둡게
+  st.setProperty('--pc-shadow', L > 0.4 ? 'none' : '0 1px 1px rgba(20,60,100,.22)');
+  document.querySelector('meta[name=theme-color]').setAttribute('content', '#FFFFFF');
+  paintWall($('#wall'), s, state.wallImage);
+}
+
+function wallCss(name, rgb) {
+  switch (name) {
+    case '도트': return 'radial-gradient(#C9D3DE 1px, transparent 1.3px) 0 0/14px 14px, #EEF2F6';
+    case '스카이': return `linear-gradient(180deg,${tint(rgb, 0.8)} 0%,${tint(rgb, 0.93)} 55%,#FFFFFF 100%)`;
+    default: return 'linear-gradient(180deg,#F7F9FC 0%,#EEF2F7 100%)';
+  }
+}
+
+function paintWall(el, s, customImg) {
+  el.innerHTML = '';
+  el.style.background = '';
+  if (s.theme !== 'kakao') { el.style.background = '#FFFFFF'; return; }
+  const rgb = hexRgb(s.accent);
+  if (s.wall === 'custom' && customImg) {
+    el.style.background = `url("${customImg}") center/cover no-repeat`;
+    return;
+  }
+  el.style.background = wallCss(s.wall, rgb);
+}
+
+// ------------------------------------------------------------------ render
+function avatarHtml(cls = '') {
+  const s = state.settings;
+  const style = s.avatar ? ` style="background-image:url('${s.avatar}')"` : '';
+  return `<div class="avatar ${cls}"${style}>${s.avatar ? '' : esc((s.name || '?').slice(0, 1))}</div>`;
+}
+
+function renderTop() {
+  const s = state.settings;
+  const chev = '<svg width="6" height="10" viewBox="0 0 6 10" fill="none" stroke="#8E8E93" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m1 1 4 4-4 4"/></svg>';
+  const n = unreadOthers();
+  const back = (w, h, sw) => `<button type="button" class="icon-btn back-btn" id="btn-rooms" aria-label="대화 목록${n ? ', 안 읽은 메시지 ' + n + '개' : ''}"><svg width="${w}" height="${h}" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>${n ? `<span class="back-n">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
+  const info = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></svg>';
+  const menu = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  const glass = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>';
+  let html;
+  if (s.theme === 'kakao') {
+    html = `<div class="top-in">${back(10, 18, 2.3)}
+      <button type="button" class="who" data-open-settings><span class="nm">${esc(s.name)}</span></button>
+      <button type="button" class="icon-btn" id="btn-search" aria-label="대화 검색">${glass}</button>
+      <button type="button" class="icon-btn" data-open-settings aria-label="설정">${menu}</button></div>`;
+  } else {
+    html = `<div class="top-in">${back(12, 20, 2.4)}
+      <button type="button" class="who" data-open-settings aria-label="캐릭터 설정">${avatarHtml()}<span class="nm">${esc(s.name)}${chev}</span></button>
+      <button type="button" class="icon-btn" data-open-settings aria-label="설정">${info}</button></div>`;
+  }
+  if (state.search !== null && s.theme === 'kakao') {
+    const n = state.searchHits.length;
+    html += `<div class="search-bar">
+      <label for="search-input" class="sr">대화 검색</label>
+      <input id="search-input" type="search" placeholder="대화 내용 검색" value="${esc(state.search)}" autocomplete="off" enterkeyhint="search">
+      <span class="search-count">${state.search ? (n ? (state.searchPos + 1) + '/' + n : '0건') : ''}</span>
+      <button type="button" class="icon-btn sm" id="search-up" aria-label="이전 결과"${n ? '' : ' disabled'}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 4-4 4 4"/></svg></button>
+      <button type="button" class="icon-btn sm" id="search-down" aria-label="다음 결과"${n ? '' : ' disabled'}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 5 4 4 4-4"/></svg></button>
+      <button type="button" class="link-btn" id="search-close">닫기</button>
+    </div>`;
+  }
+  $('#top').innerHTML = html;
+}
+
+// ------------------------------------------------------------------ search (카카오톡 테마)
+state.search = null; state.searchHits = []; state.searchPos = 0;
+function runSearch(q) {
+  state.search = q;
+  const t = q.trim().toLowerCase();
+  state.searchHits = t ? state.messages.filter((m) => m.text && m.text.toLowerCase().includes(t)).map((m) => m.id) : [];
+  state.searchPos = state.searchHits.length - 1; // 가장 최근 결과부터
+  renderList();
+  updateSearchUi();
+  jumpToHit();
+}
+function updateSearchUi() {
+  const n = state.searchHits.length;
+  const c = document.querySelector('.search-count');
+  if (c) c.textContent = state.search && state.search.trim() ? (n ? (state.searchPos + 1) + '/' + n : '0건') : '';
+  ['#search-up', '#search-down'].forEach((sel) => { const b = document.querySelector(sel); if (b) b.disabled = !n; });
+}
+function jumpToHit() {
+  document.querySelectorAll('.bubble.hit-now').forEach((el) => el.classList.remove('hit-now'));
+  const id = state.searchHits[state.searchPos];
+  if (!id) return;
+  const el = document.querySelector(`[data-id="${id}"] .bubble`);
+  if (el) { el.classList.add('hit-now'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#btn-search')) {
+    state.search = state.search === null ? '' : null;
+    state.searchHits = [];
+    renderTop(); renderList();
+    const inp = $('#search-input'); if (inp) inp.focus();
+  } else if (e.target.closest('#search-close')) {
+    state.search = null; state.searchHits = []; renderTop(); renderList();
+  } else if (e.target.closest('#search-up') && state.searchHits.length) {
+    state.searchPos = (state.searchPos - 1 + state.searchHits.length) % state.searchHits.length; updateSearchUi(); jumpToHit();
+  } else if (e.target.closest('#search-down') && state.searchHits.length) {
+    state.searchPos = (state.searchPos + 1) % state.searchHits.length; updateSearchUi(); jumpToHit();
+  }
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'search-input') runSearch(e.target.value); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'search-input' && e.key === 'Enter' && !e.isComposing && state.searchHits.length) {
+    e.preventDefault(); state.searchPos = (state.searchPos - 1 + state.searchHits.length) % state.searchHits.length; updateSearchUi(); jumpToHit();
+  }
+});
+
+const PHONE = '<path d="M5.5 3.5H8l1.4 4-2 1.4a12 12 0 0 0 5.7 5.7l1.4-2 4 1.4V18.5A2 2 0 0 1 16.5 20.5 15.5 15.5 0 0 1 3.5 7.5 2 2 0 0 1 5.5 3.5Z"/>';
+function fmtDur(sec) { sec = sec | 0; return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+function callChip(m, kakao) {
+  const bad = m.call !== 'done';
+  const icon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PHONE}${bad ? '<path d="m15 3 5 5M20 3l-5 5"/>' : ''}</svg>`;
+  const label = m.call === 'missed' ? '부재중' : m.call === 'declined' ? '거절' : '통화 ' + fmtDur(m.dur);
+  if (kakao) {
+    return `<div class="bubble call-b${bad ? ' bad' : ''}"><span class="ci">${icon}</span><span class="ct"><b>${bad ? label : '음성 통화'}</b><small>${bad ? '음성 통화' : fmtDur(m.dur)}</small></span></div>`;
+  }
+  return `<div class="call-chip${bad ? ' bad' : ''}"><span class="ci">${icon}</span>${label}</div>`;
+}
+
+// 말풍선 장식 PNG (카카오톡 테마): 이어 보낸 말풍선 중 첫 번째에 붙음 (캐릭터: 왼쪽 위, 나: 오른쪽 위)
+function decoFor(dir) {
+  const s = state.settings;
+  const src = dir === 'in' ? s.decoNpc : s.decoPc;
+  if (!src) return null;
+  const w = DECO_W[s.decoSize] || 34;
+  const r = Math.min(2, Math.max(0.3, (dir === 'in' ? s.decoNpcR : s.decoPcR) || 1));
+  return { src, w, h: Math.round(w * r) };
+}
+function textBubble(m, hit, deco) {
+  if (!deco || !m.text) return `<div class="bubble${hit}">${esc(m.text)}</div>`;
+  return `<div class="bubble has-deco${hit}" style="--dw:${deco.w}px"><span>${esc(m.text)}</span><img class="b-deco" src="${deco.src}" alt="" aria-hidden="true" draggable="false"></div>`;
+}
+// 장식이 위로 튀어나온 만큼 자리 벌림 (말풍선에 30%쯤 걸침)
+function decoGap(m, dir, first) {
+  if (!first || !m.text || m.call || m.image || state.settings.theme !== 'kakao') return '';
+  const d = decoFor(dir);
+  if (!d) return '';
+  const rise = Math.round(d.h - d.w * 0.3);
+  // 캐릭터: 이름은 그대로, 말풍선을 장식 높이만큼 이름 아래로 내림
+  return dir === 'in'
+    ? ` style="padding-top:${20 + Math.max(0, rise)}px"`
+    : ` style="margin-top:${Math.max(12, rise + 2)}px"`;
+}
+
+function sameGroup(a, b) { return a && b && a.role === b.role && Math.abs(b.ts - a.ts) < 2 * 60e3 && dayKey(a.ts) === dayKey(b.ts); }
+
+function renderList(forceBottom) {
+  const list = $('#list');
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
+  const s = state.settings, kakao = s.theme === 'kakao';
+  const ms = state.messages;
+  let html = '';
+  let lastOutIdx = -1;
+  ms.forEach((m, i) => { if (m.role === 'user') lastOutIdx = i; });
+  // 내 말풍선 장식: 장식이 붙은 묶음은 말풍선 전부를 같은 만큼 왼쪽으로 밀어 오른쪽 끝을 맞춤
+  const pcDeco = kakao ? decoFor('out') : null;
+  if (pcDeco) list.style.setProperty('--dw-pc', pcDeco.w + 'px');
+  // 캐릭터 말풍선 장식: 왼쪽으로 튀어나온 만큼 그 묶음 말풍선을 오른쪽으로 밈
+  const npcD = kakao ? decoFor('in') : null;
+  if (npcD) list.style.setProperty('--dw-npc', npcD.w + 'px');
+  let shiftGroup = false, shiftIn = false;
+  ms.forEach((m, i) => {
+    const prev = ms[i - 1], next = ms[i + 1];
+    if (!prev || dayKey(prev.ts) !== dayKey(m.ts) || (!kakao && m.ts - prev.ts > 60 * 60e3)) {
+      html += kakao ? `<div class="stamp">${dayLabelKakao(m.ts)}</div>`
+        : `<div class="stamp"><b>${dayLabelIM(m.ts)}</b> ${hhmm(m.ts)}</div>`;
+    }
+    const first = !sameGroup(prev, m), last = !sameGroup(m, next);
+    const dir = m.role === 'user' ? 'out' : 'in';
+    if (first) shiftGroup = !!(pcDeco && dir === 'out' && m.text && !m.call && !m.image);
+    if (first) shiftIn = !!(npcD && dir === 'in' && m.text && !m.call && !m.image);
+    const npcDeco = kakao && first && dir === 'in' && m.text && !m.call && !m.image && decoFor('in');
+    const cls = `msg ${dir}${first ? ' first gap' : ''}${last ? ' last' : ''}${m.failed ? ' failed' : ''}${shiftGroup && dir === 'out' ? ' deco-shift' : ''}${npcDeco ? ' deco-in' : ''}${shiftIn && dir === 'in' ? ' deco-shift-in' : ''}`;
+    const failTag = m.failed ? '<span class="failed-tag">전송 실패</span>' : '';
+    const hit = state.searchHits.includes(m.id) ? ' hit' : '';
+    const bubble = m.call ? callChip(m, kakao)
+      : m.image
+      ? `<div class="bubble photo"><img src="${m.image}" alt="보낸 사진"></div>`
+      : (m.img && !m.text) ? '<div class="bubble photo-missing"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>다른 기기에서 보낸 사진</div>'
+      : textBubble(m, hit, kakao && first ? decoFor(dir) : null);
+    if (kakao) {
+      if (dir === 'in') {
+        html += `<div class="${cls}" data-id="${m.id}"${decoGap(m, dir, first)}>${first ? avatarHtml() + `<span class="nm">${esc(s.name)}</span>` : ''}${bubble}${last ? `<div class="meta">${hhmm(m.ts)}</div>` : ''}</div>`;
+      } else {
+        const meta = (m.failed ? failTag : (m.read ? '' : '<span class="unread">1</span>')) + (last ? `<span>${hhmm(m.ts)}</span>` : '');
+        html += `<div class="${cls}" data-id="${m.id}"${decoGap(m, dir, first)}><div class="meta">${meta}</div>${bubble}</div>`;
+      }
+    } else {
+      html += `<div class="${cls}" data-id="${m.id}">${bubble}${failTag}</div>`;
+      if (i === lastOutIdx && m.read && !m.failed) html += `<div class="receipt"><b>읽음</b> ${hhmm(m.readAt || m.ts)}</div>`;
+    }
+  });
+  if (state.typing && (state.typingCid || state.cur) === state.cur) {
+    const dots = '<div class="typing"><i></i><i></i><i></i></div>';
+    const prev = ms[ms.length - 1];
+    if (kakao) {
+      const first = !(prev && prev.role === 'assistant' && Date.now() - prev.ts < 2 * 60e3);
+      html += `<div class="msg in${first ? ' first gap' : ''}">${first ? avatarHtml() + `<span class="nm">${esc(s.name)}</span>` : ''}<div class="typing-wrap" aria-label="입력 중">${dots}</div></div>`;
+    } else {
+      html += `<div class="typing-wrap" aria-label="입력 중">${dots}</div>`;
+    }
+  }
+  if (state.error) {
+    html += state.error === 'busy'
+      ? `<div class="notice">지금 AI 서버가 붐빕니다. 잠시 뒤 다시 시도해야 합니다.<button type="button" id="retry">다시 시도</button></div>`
+      : `<div class="notice">답장을 받지 못했습니다.<button type="button" id="retry">다시 시도</button></div>`;
+  }
+  list.innerHTML = html;
+  if (forceBottom || nearBottom) list.scrollTop = list.scrollHeight;
+}
+
+function render(forceBottom) {
+  renderTop(); renderList(forceBottom);
+  $('#msg').placeholder = state.settings.theme === 'kakao' ? '메시지 입력' : '메시지';
+  autoGrow();
+}
+
+// ------------------------------------------------------------------ server
+async function api(path, body) {
+  const { server, token, userId } = state.config;
+  if (!server || !token) {
+    toast('설정 → 서버 연결에서 서버 주소와 접속 토큰을 입력해야 합니다.', 3600);
+    throw new Error('no server');
+  }
+  const res = await fetch(server.replace(/\/+$/, '') + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-app-token': token },
+    body: JSON.stringify(Object.assign({ userId }, body || {}))
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('서버 오류 ' + res.status));
+  return data;
+}
+function syncSettings() {
+  const settings = { app: state.app, chars: state.chars.map((c) => omit(c, BIG_KEYS)) };
+  return api('/api/settings', { settings }).then((r) => {
+    if (r && r.settingsTs) { state.config.settingsTs = r.settingsTs; writeLS('cc.config', state.config); }
+  }).catch(() => {});
+}
+
+// ------------------------------------------------------------------ 기기 간 동기화
+const syncQueue = new Set();
+const deletedRows = new Map();   // 지운 메시지: 서버에 '지움' 표시를 올릴 때까지 보관
+let syncTimer = null;
+function queueSync(m) {
+  syncQueue.add(m.id);
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(flushSync, 2500);
+}
+function rowOf(m) {
+  const r = { id: m.id, cid: m.cid || 'c1', role: m.role, text: m.text || '', ts: m.ts, img: !!(m.image || m.img), failed: !!m.failed };
+  if (m.call) { r.call = m.call; r.dur = m.dur || 0; }
+  return r;
+}
+async function flushSync() {
+  if (!syncQueue.size || !state.config.server || !state.config.token) return;
+  const ids = [...syncQueue]; syncQueue.clear();
+  const all = allMessages();
+  const rows = ids.map((id) => { const m = all.find((x) => x.id === id); return m ? rowOf(m) : deletedRows.get(id); }).filter(Boolean);
+  try { await api('/api/log', { messages: rows }); ids.forEach((id) => deletedRows.delete(id)); }
+  catch (e) { ids.forEach((id) => syncQueue.add(id)); }
+}
+async function uploadAssets(fields) {
+  try {
+    const r = await api('/api/assets', fields);
+    if (r.assetsTs) { state.config.assetsTs = r.assetsTs; writeLS('cc.config', state.config); }
+  } catch (e) { /* 다음 저장 때 다시 */ }
+}
+let syncing = false;
+async function syncNow() {
+  const c = state.config;
+  if (!c.server || !c.token || syncing) return;
+  syncing = true;
+  try {
+    // 업데이트 전부터 쓰던 기기: 기존 대화 글자를 한 번 올려 둡니다
+    if (!c.migrated) {
+      const rows = allMessages().map(rowOf);
+      for (let i = 0; i < rows.length; i += 400) await api('/api/log', { messages: rows.slice(i, i + 400) });
+      const avatars = {}, decos = {};
+      state.chars.forEach((ch) => { if (ch.avatar) avatars[ch.id] = ch.avatar; if (ch.decoNpc || ch.decoPc) decos[ch.id] = { npc: ch.decoNpc || '', pc: ch.decoPc || '' }; });
+      if (Object.keys(avatars).length || Object.keys(decos).length || state.wallImage) await uploadAssets({ avatars, decos, wallImage: state.wallImage || '' });
+      c.migrated = true; writeLS('cc.config', c);
+      await syncSettings();
+    }
+    const res = await api('/api/sync', { since: c.syncSince || 0, settingsTs: c.settingsTs || 0 });
+    let changed = false;
+    if ((res.clearedAt || 0) > (c.clearedAt || 0)) {
+      // 다른 기기에서 대화 기록을 모두 지운 경우
+      await clearMsgs(); Object.keys(state.rooms).forEach((k) => { state.rooms[k] = []; }); syncQueue.clear();
+      c.clearedAt = res.clearedAt; changed = true;
+    }
+    c.cleared = c.cleared || {};
+    for (const [cid, ts] of Object.entries(res.cleared || {})) {
+      // 다른 기기에서 한 방의 대화 기록을 지운 경우
+      if (ts > (c.cleared[cid] || 0)) {
+        await delMsgs(roomOf(cid).map((m) => m.id)); state.rooms[cid] = [];
+        c.cleared[cid] = ts; changed = true;
+      }
+    }
+    if (res.settings) {
+      applyRemoteSettings(res.settings);
+      c.settingsTs = res.settingsTs;
+      changed = true;
+    }
+    if ((res.assetsTs || 0) > (c.assetsTs || 0)) {
+      const a = await api('/api/assets', { get: true });
+      const av = a.avatars || (a.avatar ? { c1: a.avatar } : {});
+      const dc = a.decos || {};
+      state.chars.forEach((ch) => { ch.avatar = av[ch.id] || ''; ch.decoNpc = (dc[ch.id] || {}).npc || ''; ch.decoPc = (dc[ch.id] || {}).pc || ''; });
+      saveChars(); refreshView();
+      state.wallImage = a.wallImage || null;
+      await putBlob('wallImage', state.wallImage);
+      c.assetsTs = a.assetsTs;
+      changed = true;
+    }
+    const all = allMessages();
+    for (const sm of res.messages || []) {
+      const local = all.find((m) => m.id === sm.id);
+      if (sm.del) {
+        // 다른 기기에서 지운 메시지
+        if (local) { const r = roomOf(local.cid); const i = r.indexOf(local); if (i >= 0) r.splice(i, 1); await delMsgs([local.id]); changed = true; }
+        continue;
+      }
+      if (local) {
+        if (!!local.failed !== !!sm.failed) { local.failed = sm.failed; await putMsg(local); changed = true; }
+        continue;
+      }
+      const cid = sm.cid || 'c1';
+      if (!charById(cid)) continue;
+      if ((c.cleared && c.cleared[cid] || 0) > sm.ts) continue;
+      const m = { id: sm.id, cid, role: sm.role, text: sm.text, ts: sm.ts, img: sm.img, failed: sm.failed, read: true };
+      if (sm.call) { m.call = sm.call; m.dur = sm.dur || 0; }
+      roomOf(cid).push(m); await putMsg(m); changed = true;
+    }
+    if (changed) Object.values(state.rooms).forEach((r) => r.sort((a, b) => a.ts - b.ts));
+    state.messages = roomOf(state.cur);
+    c.syncSince = res.now - 5000;
+    writeLS('cc.config', c);
+    if (changed) { applyTheme(); render(); if (state.view === 'list') renderRooms(); }
+  } catch (e) { /* 오프라인 등: 다음에 다시 */ }
+  finally { syncing = false; }
+}
+// 다른 기기에서 바꾼 설정 반영 (프로필 사진은 기기에 있는 것 유지)
+function applyRemoteSettings(rs) {
+  if (Array.isArray(rs.chars) && rs.chars.length) {
+    state.chars = rs.chars.slice(0, MAX_CHARS).map((ch) => Object.assign({}, ch, pick(charById(ch.id) || {}, BIG_KEYS)));
+    state.app = Object.assign(pick(DEFAULT_SETTINGS, APP_KEYS), rs.app || {});
+  } else {
+    // 예전 형식: 캐릭터 한 명
+    const c1 = charById('c1') || {};
+    state.chars = [Object.assign(omit(rs, APP_KEYS), { id: 'c1', avatar: c1.avatar || '' })];
+    state.app = Object.assign(pick(DEFAULT_SETTINGS, APP_KEYS), pick(rs, APP_KEYS));
+  }
+  state.chars.forEach((ch) => roomOf(ch.id));
+  if (!charById(state.cur)) state.cur = state.chars[0].id;
+  state.messages = roomOf(state.cur);
+  saveChars(); refreshView();
+}
+async function saveConfigForSW() {
+  try {
+    const c = await caches.open('cc-config');
+    await c.put('/__config', new Response(JSON.stringify(state.config), { headers: { 'content-type': 'application/json' } }));
+  } catch (e) { /* 무시 */ }
+}
+
+// ------------------------------------------------------------------ messaging
+function isViewing(cid) { return cid === state.cur && state.view === 'room' && document.visibilityState === 'visible'; }
+async function addMessage(m) {
+  m.id = m.id || uid();
+  m.ts = m.ts || Date.now();
+  m.cid = m.cid || state.cur;
+  const room = roomOf(m.cid);
+  const dup = room.find((x) => x.id === m.id);
+  if (dup) return dup;
+  if (m.role === 'assistant' && !isViewing(m.cid)) m.seen = false;
+  room.push(m);
+  await putMsg(m);
+  queueSync(m);
+  if (m.seen === false) unreadChanged();
+  return m;
+}
+// 다른 방에 새 메시지가 오면 목록·뒤로가기 숫자 갱신
+function unreadChanged() {
+  if (state.view === 'list') renderRooms();
+  else if (state.search === null || state.search === undefined) renderTop();
+}
+async function markSeen(cid) {
+  const now = roomOf(cid).filter((m) => m.seen === false);
+  for (const m of now) { m.seen = true; await putMsg(m); }
+}
+
+async function send() {
+  const ta = $('#msg');
+  const text = ta.value.trim();
+  const img = state.pendingImage;
+  if (!text && !img) return;
+  ta.value = ''; autoGrow();
+  state.pendingImage = null; $('#preview').hidden = true;
+  state.error = false;
+  const cid = state.cur;
+  if (img) await addMessage({ cid, role: 'user', image: img, text: '', read: false });
+  if (text) await addMessage({ cid, role: 'user', text, read: false });
+  updateSendBtn();
+  renderList(true);
+  clearTimeout(state.replyTimer);
+  state.replyTimer = setTimeout(() => reply(0, cid), 1400);
+}
+
+function buildHistory(cid = state.cur) {
+  const usable = roomOf(cid).filter((m) => !m.failed);
+  let lastAssistant = -1;
+  usable.forEach((m, i) => { if (m.role === 'assistant') lastAssistant = i; });
+  const recent = usable.slice(-30);
+  const offset = usable.length - recent.length;
+  // 마지막 캐릭터 메시지 이후의 사진만 실제 이미지로 보냅니다
+  return recent.map((m, i) => ({
+    role: m.role, text: m.text || '', ts: m.ts,
+    image: m.image && offset + i > lastAssistant ? m.image : undefined,
+    hadImage: !!(m.image || m.img),
+    call: m.call || undefined, dur: m.dur || undefined
+  }));
+}
+function inQuota() { return (state.config.quotaUntil || 0) > Date.now(); }
+function showDialog(text) {
+  $('#dialog-text').textContent = text;
+  $('#dialog').hidden = false;
+  $('#dialog-ok').focus();
+}
+$('#dialog-ok').addEventListener('click', () => { $('#dialog').hidden = true; });
+
+async function reply(attempt = 0, cid = state.cur) {
+  if (state.replying && attempt === 0) { state.replyTimer = setTimeout(() => reply(0, cid), 1200); return; }
+  state.replying = true;
+  const settings = omit(viewOf(cid), ['avatar']);
+  const room = roomOf(cid);
+  try {
+    // 한도 초과 중: 읽지 않은 채로 기록만 서버에 남깁니다. 한도가 풀리면 캐릭터가 먼저 연락합니다.
+    if (inQuota()) {
+      await api('/api/chat', { cid, settings, history: buildHistory(cid) }).catch(() => {});
+      return;
+    }
+    if (attempt === 0) {
+      await sleep(400);
+      const now = Date.now();
+      for (const m of room) if (m.role === 'user' && !m.read && !m.failed) { m.read = true; m.readAt = now; await putMsg(m); }
+    }
+    state.typing = true; state.typingCid = cid; renderList(true);
+    const t0 = Date.now();
+    const data = await api('/api/chat', { cid, settings, history: buildHistory(cid) });
+    // 앱이 화면에 떠 있으면 "받았음"을 알려서 알림이 따로 오지 않게 합니다
+    if (data.replyId && document.visibilityState === 'visible') api('/api/ack', { replyId: data.replyId }).catch(() => {});
+
+    if (data.blocked) {
+      // 차단: 이번에 보낸 메시지를 전송 실패로 표시하고, 이후 기록에서 뺍니다
+      let lastAssistant = -1;
+      room.forEach((m, i) => { if (m.role === 'assistant') lastAssistant = i; });
+      for (let i = lastAssistant + 1; i < room.length; i++) {
+        const m = room[i];
+        if (m.role === 'user') { m.failed = true; m.read = false; await putMsg(m); queueSync(m); }
+      }
+      state.typing = false; renderList();
+      showDialog('이 메시지는 전달되지 않았습니다.');
+      return;
+    }
+
+    if (data.busy) {
+      // AI 서버가 붐빔: 몇 번 다시 시도해도 안 되면 다시 보내기 안내
+      state.typing = false;
+      state.error = 'busy';
+      renderList();
+      return;
+    }
+    if (data.quota) {
+      if (data.short && attempt < 3) {
+        // 분당 한도: 잠깐 기다렸다가 다시 시도합니다 (입력 중 표시 유지)
+        await sleep(Math.max(1000, data.until - Date.now()));
+        state.replying = false;
+        return reply(attempt + 1, cid);
+      }
+      state.config.quotaUntil = data.until || (Date.now() + 3600e3);
+      writeLS('cc.config', state.config);
+      if (data.first !== false) {
+        const lines = (settings.away || '').split('\n').map((l) => l.trim()).filter(Boolean);
+        if (lines.length) {
+          await sleep(1200);
+          state.typing = false;
+          await addMessage({ cid, role: 'assistant', text: lines[Math.floor(Math.random() * lines.length)], away: true });
+        }
+      }
+      return;
+    }
+
+    const wait = 900 - (Date.now() - t0);
+    if (wait > 0) await sleep(wait);
+    const bubbles = data.bubbles || [];
+    const ids = (data.items || []).map((it) => it.msgId);
+    for (let i = 0; i < bubbles.length; i++) {
+      if (i > 0) { state.typing = true; renderList(); await sleep(Math.min(2200, 650 + bubbles[i].length * 45)); }
+      state.typing = false;
+      // 답장을 기다리는 동안 보낸 메시지가 있으면, 답장을 그 앞에 끼워 넣습니다 (그 메시지는 다음 답장에서 받음)
+      const sentDuring = room.some((m) => m.role === 'user' && m.ts > t0);
+      if (ids[i] && room.some((m) => m.id === ids[i])) continue; // 알림으로 먼저 받은 경우
+      await addMessage({ id: ids[i], cid, role: 'assistant', text: bubbles[i], ts: sentDuring ? t0 + i + 1 : Date.now() });
+      if (sentDuring) room.sort((x, y) => x.ts - y.ts);
+      renderList();
+    }
+    setTimeout(() => updateMemory(cid).catch(() => {}), 1500);
+  } catch (e) {
+    state.error = e.message !== 'no server';
+    if (state.error) toast(e.message, 4000);
+  } finally {
+    if (state.replying) {
+      state.typing = false;
+      state.replying = false;
+      renderList();
+    }
+  }
+}
+
+// 선톡 가져오기·동기화가 동시에 돌면 같은 메시지가 두 번 들어가므로 한 줄로 세워서 실행
+let inboxChain = Promise.resolve();
+function pullInbox() {
+  inboxChain = inboxChain.then(pullInboxNow, pullInboxNow);
+  return inboxChain;
+}
+function syncThenPull() {
+  inboxChain = inboxChain.then(() => syncNow()).catch(() => {}).then(pullInboxNow);
+  return inboxChain;
+}
+async function pullInboxNow() {
+  if (!state.config.server || !state.config.token) return;
+  try {
+    const { items } = await api('/api/inbox', {});
+    const real = (items || []).filter((x) => !x.test);
+    if (real.some((x) => x.resume)) {
+      state.config.quotaUntil = 0; writeLS('cc.config', state.config);
+      const now = Date.now();
+      for (const r of real.filter((x) => x.resume)) {
+        for (const m of roomOf(r.cid || 'c1')) if (m.role === 'user' && !m.read && !m.failed) { m.read = true; m.readAt = now; await putMsg(m); }
+      }
+    }
+    let added = 0;
+    for (const it of real) {
+      const cid = it.cid || 'c1';
+      if (!charById(cid)) continue;
+      if (it.call) continue;   // 친구용: 전화 기능 없음
+      const id = it.msgId || 'p' + it.id;
+      if (roomOf(cid).some((m) => m.id === id)) continue;
+      await addMessage({ id, cid, role: 'assistant', text: it.text, ts: it.ts, read: true });
+      roomOf(cid).sort((a, b) => a.ts - b.ts);
+      if (cid === state.cur) added++;
+    }
+    if (added) renderList(true);
+    if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  } catch (e) { /* 조용히 무시 */ }
+}
+
+// ------------------------------------------------------------------ composer
+function autoGrow() {
+  const ta = $('#msg'); const base = state.settings.theme === 'kakao' ? 38 : 36;
+  ta.style.height = base + 'px'; ta.style.height = Math.min(120, Math.max(base, ta.scrollHeight)) + 'px';
+}
+function updateSendBtn() {
+  const has = !!$('#msg').value.trim() || !!state.pendingImage;
+  $('#btn-send').disabled = !has;
+  $('#composer').classList.toggle('has-content', has);
+}
+
+$('#msg').addEventListener('input', () => { autoGrow(); updateSendBtn(); });
+$('#msg').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
+});
+$('#btn-send').addEventListener('click', send);
+$('#btn-photo').addEventListener('click', () => $('#file').click());
+$('#file').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    state.pendingImage = await resizeImage(f, 1280, 0.82);
+    $('#preview-img').src = state.pendingImage; $('#preview').hidden = false; updateSendBtn();
+  } catch (err) { toast(err.message); }
+});
+$('#preview-remove').addEventListener('click', () => { state.pendingImage = null; $('#preview').hidden = true; updateSendBtn(); });
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-open-settings]')) openSettings();
+  if (e.target.id === 'retry') { state.error = false; reply(0, state.cur); }
+  if (e.target.closest('#btn-rooms')) openList();
+  const row = e.target.closest('[data-room]');
+  if (row) openRoom(row.dataset.room);
+  if (e.target.closest('[data-add-char]')) addChar();
+});
+
+// ------------------------------------------------------------------ settings
+const FIELDS = ['name', 'notifyName', 'profile', 'tone', 'examples', 'me', 'extra', 'away', 'memory'];
+const CHIPS = ['proactiveFreq', 'decoSize'];
+const SWITCHES = ['split', 'proactive'];
+
+function openSettings() {
+  const d = state.draft = Object.assign({}, state.settings);
+  d._wallImage = state.wallImage;
+  FIELDS.forEach((k) => { $('#f-' + k).value = d[k] ?? ''; });
+  $('#f-server').value = state.config.server || '';
+  $('#f-token').value = state.config.token || '';
+  $('#my-code').textContent = state.config.userId;
+  $('#f-link').value = '';
+  $('#f-hex').value = '';
+  state.draftMemOrig = d.memory || '';
+  paintMemInfo(d);
+  paintRoomChip();
+  paintDraft();
+  setTab(state.setTab || 'char');
+  $('#settings').hidden = false;
+  $('#settings').scrollTop = 0;
+  updateNotifyStatus();
+}
+function paintRoomChip() {
+  const d = state.draft || state.settings;
+  const bg = d.avatar ? `background-image:url('${d.avatar}')` : '';
+  $('#s-room').innerHTML = `<span class="s-room-av" style="${bg}">${d.avatar ? '' : esc((d.name || '?').slice(0, 1))}</span><span>${esc(d.name || '캐릭터')}</span>`;
+}
+function setTab(t) {
+  state.setTab = t;
+  document.querySelectorAll('.s-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  document.querySelectorAll('#settings .s-panel').forEach((p) => { p.hidden = p.dataset.panel !== t; });
+}
+// 설정창 색도 지금 고른 포인트 컬러를 따라감
+function paintSettingsAccent(hex) {
+  const rgb = hexRgb(hex), L = lum(rgb), st = $('#settings').style;
+  st.setProperty('--s-acc', hex);
+  st.setProperty('--s-on', L > 0.4 ? '#16202B' : '#FFFFFF');
+  st.setProperty('--s-text', L > 0.4 ? shade(rgb, 0.55) : shade(rgb, 0.8));
+  st.setProperty('--s-ring', `rgba(${rgb.join(',')},.22)`);
+  st.setProperty('--s-t55', tint(rgb, 0.55));
+  st.setProperty('--s-t88', tint(rgb, 0.88));
+  st.setProperty('--s-t92', tint(rgb, 0.9));
+  st.setProperty('--s-t94', tint(rgb, 0.93));
+  st.setProperty('--s-d87', shade(rgb, 0.87));
+}
+function paintDraft() {
+  const d = state.draft;
+  SWITCHES.forEach((k) => $('#f-' + k).setAttribute('aria-checked', String(!!d[k])));
+  CHIPS.forEach((k) => document.querySelectorAll('#f-' + k + ' button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === d[k]))));
+  paintSettingsAccent(d.accent);
+  document.querySelectorAll('#f-theme button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.theme)));
+  document.body.classList.toggle('set-kakao', d.theme === 'kakao');
+  const av = $('#set-avatar');
+  av.style.backgroundImage = d.avatar ? `url('${d.avatar}')` : '';
+  av.textContent = d.avatar ? '' : (d.name || '?').slice(0, 1);
+  // 배경화면
+  const rgb = hexRgb(d.accent);
+  const walls = WALLS.map((w) => `<button type="button" data-wall="${w}" aria-pressed="${d.wall === w}"><span class="thumb" data-thumb="${w}"></span>${w}</button>`).join('')
+    + `<button type="button" data-wall="custom" aria-pressed="${d.wall === 'custom'}"><span class="thumb ${d._wallImage ? '' : 'add'}" data-thumb="custom">${d._wallImage ? '' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>'}</span>내 사진</button>`;
+  $('#f-wall').innerHTML = walls;
+  document.querySelectorAll('#f-wall .thumb').forEach((t) => {
+    const w = t.dataset.thumb;
+    if (w === 'custom') { if (d._wallImage) t.style.background = `url("${d._wallImage}") center/cover`; return; }
+    t.style.background = wallCss(w, rgb);
+  });
+  // 말풍선 장식
+  ['npc', 'pc'].forEach((k) => {
+    const src = d[k === 'npc' ? 'decoNpc' : 'decoPc'];
+    const box = document.querySelector(`[data-pick="${k}"]`);
+    box.classList.toggle('on', !!src);
+    box.innerHTML = src ? `<img src="${src}" alt="">` : '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    document.querySelector(`[data-del="${k}"]`).hidden = !src;
+  });
+  // 색
+  const custom = !SWATCHES.includes(d.accent);
+  $('#f-accent').innerHTML = SWATCHES.map((c) => `<button type="button" class="s-sw" data-color="${c}" aria-label="${c}" aria-pressed="${d.accent.toUpperCase() === c.toUpperCase()}" style="background:${c};color:${c}"></button>`).join('')
+    + `<span class="s-sw rainbow" aria-pressed="${custom}" style="color:${custom ? d.accent : '#C9D1DA'}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" style="color:#fff"><path d="M12 5v14M5 12h14"/></svg><input type="color" id="f-color" value="${d.accent}" aria-label="포인트 컬러 직접 고르기"></span>`;
+  const hex = $('#f-hex');
+  if (document.activeElement !== hex) { hex.value = d.accent.toUpperCase(); hex.parentElement.classList.remove('bad'); }
+  document.documentElement.style.setProperty('--accent', d.accent);
+  const L = lum(rgb);
+  document.documentElement.style.setProperty('--accent-ink', L > 0.4 ? '#1C1C1E' : d.accent);
+}
+
+document.querySelectorAll('.switch').forEach((sw) => sw.addEventListener('click', () => {
+  const k = sw.id.replace('f-', ''); state.draft[k] = !state.draft[k]; paintDraft();
+}));
+$('#f-theme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.draft.theme = b.dataset.v; paintDraft(); } });
+$('#f-wall').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.wall === 'custom' && !state.draft._wallImage) { $('#wall-file').click(); return; }
+  if (b.dataset.wall === 'custom' && state.draft.wall === 'custom') { $('#wall-file').click(); return; }
+  state.draft.wall = b.dataset.wall; paintDraft();
+});
+$('#wall-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { state.draft._wallImage = await resizeImage(f, 1600, 0.85); state.draft.wall = 'custom'; paintDraft(); } catch (err) { toast(err.message); }
+});
+$('#f-accent').addEventListener('click', (e) => { const b = e.target.closest('button[data-color]'); if (b) { state.draft.accent = b.dataset.color; paintDraft(); } });
+$('#f-accent').addEventListener('change', (e) => { if (e.target.id === 'f-color') { state.draft.accent = e.target.value.toUpperCase(); paintDraft(); } });
+$('#f-accent').addEventListener('input', (e) => { if (e.target.id === 'f-color') { state.draft.accent = e.target.value.toUpperCase(); paintSettingsAccent(state.draft.accent); $('#f-hex').value = state.draft.accent; } });
+$('#f-hex').addEventListener('input', (e) => {
+  let v = e.target.value.trim().toUpperCase();
+  if (v && v[0] !== '#') v = '#' + v;
+  const ok = /^#[0-9A-F]{6}$/.test(v) || /^#[0-9A-F]{3}$/.test(v);
+  e.target.parentElement.classList.toggle('bad', !!v && v.length >= 4 && !ok && v.length >= 7);
+  if (!ok) return;
+  if (v.length === 4) v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+  state.draft.accent = v; paintDraft();
+});
+$('#f-hex').addEventListener('blur', (e) => { e.target.value = state.draft.accent.toUpperCase(); e.target.parentElement.classList.remove('bad'); });
+document.querySelector('.s-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { setTab(b.dataset.tab); $('#settings').scrollTop = 0; } });
+CHIPS.forEach((k) => $('#f-' + k).addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) { state.draft[k] = b.dataset.v; paintDraft(); } }));
+// 말풍선 장식 PNG 고르기·지우기 (투명 배경 유지, 긴 변 240px로 줄임)
+async function resizePng(file, max) {
+  const img = await loadImage(file);
+  const r = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.round(img.naturalWidth * r), h = Math.round(img.naturalHeight * r);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d').drawImage(img, 0, 0, w, h);
+  return { url: c.toDataURL('image/png'), ratio: h / w };
+}
+document.querySelector('.s-decos').addEventListener('click', (e) => {
+  const pickBtn = e.target.closest('[data-pick]'), del = e.target.closest('[data-del]');
+  if (pickBtn) { state.decoTarget = pickBtn.dataset.pick; $('#deco-file').click(); }
+  if (del) { const k = del.dataset.del === 'npc' ? 'decoNpc' : 'decoPc'; state.draft[k] = ''; paintDraft(); }
+});
+$('#deco-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const { url, ratio } = await resizePng(f, 240);
+    const k = state.decoTarget === 'npc' ? 'decoNpc' : 'decoPc';
+    state.draft[k] = url; state.draft[k + 'R'] = ratio; paintDraft();
+  } catch (err) { toast(err.message); }
+});
+$('#set-avatar-btn').addEventListener('click', () => $('#set-avatar-file').click());
+$('#set-avatar').addEventListener('click', () => $('#set-avatar-file').click());
+$('#set-avatar-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { state.draft.avatar = await resizeImage(f, 256, 0.85, true); paintDraft(); } catch (err) { toast(err.message); }
+});
+$('#set-cancel').addEventListener('click', () => { $('#settings').hidden = true; applyTheme(); });
+$('#set-save').addEventListener('click', async () => {
+  const d = state.draft;
+  FIELDS.forEach((k) => { d[k] = $('#f-' + k).value.trim(); });
+  if (!d.name) d.name = '캐릭터';
+  const wallImg = d._wallImage; delete d._wallImage;
+  const assetFields = {};
+  if ((d.avatar || '') !== (state.settings.avatar || '')) assetFields.avatars = { [state.cur]: d.avatar || '' };
+  if ((d.decoNpc || '') !== (state.settings.decoNpc || '') || (d.decoPc || '') !== (state.settings.decoPc || '')) {
+    assetFields.decos = { [state.cur]: { npc: d.decoNpc || '', pc: d.decoPc || '' } };
+  }
+  if ((wallImg || null) !== (state.wallImage || null)) assetFields.wallImage = wallImg || '';
+  // 설정창을 연 사이 기억이 자동 정리됐고 직접 고치지 않았으면 새 기억 유지
+  const curChar = charById(state.cur) || {};
+  if (d.memory === state.draftMemOrig && (curChar.memory || '') !== state.draftMemOrig) Object.assign(d, pick(curChar, ['memory', 'memSince', 'memAt']));
+  // 모든 방 공통 설정과 이 방(캐릭터) 설정을 나눠 저장
+  state.app = pick(d, APP_KEYS);
+  const idx = state.chars.findIndex((c) => c.id === state.cur);
+  state.chars[idx] = Object.assign(omit(d, APP_KEYS), { id: state.cur });
+  saveChars(); refreshView();
+  state.search = null; state.searchHits = [];
+  if (wallImg !== state.wallImage) { state.wallImage = wallImg; await putBlob('wallImage', wallImg); }
+  state.config.server = $('#f-server').value.trim();
+  state.config.token = $('#f-token').value.trim();
+  writeLS('cc.config', state.config);
+  saveConfigForSW();
+  $('#settings').hidden = true;
+  applyTheme(); render(true);
+  syncSettings();
+  if (Object.keys(assetFields).length) uploadAssets(assetFields);
+  toast('저장되었습니다.');
+});
+async function clearRoom(cid) {
+  await delMsgs(roomOf(cid).map((m) => m.id));
+  state.rooms[cid] = [];
+  if (cid === state.cur) state.messages = state.rooms[cid];
+  if (state.config.server && state.config.token) {
+    const r = await api('/api/clear-log', { cid }).catch(() => null);
+    if (r && r.cleared) { state.config.cleared = Object.assign({}, state.config.cleared, r.cleared); writeLS('cc.config', state.config); }
+  }
+}
+$('#btn-clear').addEventListener('click', async () => {
+  if (!confirm(`${state.settings.name}와(과)의 대화 기록을 모두 지웁니다. 연결된 기기의 기록도 함께 지워지며, 되돌릴 수 없습니다.`)) return;
+  await clearRoom(state.cur); renderList(true);
+  toast('대화 기록을 지웠습니다.');
+});
+$('#btn-del-char').addEventListener('click', async () => {
+  if (state.chars.length <= 1) { toast('캐릭터는 최소 한 명 있어야 합니다.'); return; }
+  const cid = state.cur, name = state.settings.name;
+  if (!confirm(`${name}을(를) 삭제합니다. 이 방의 설정과 대화 기록이 모두 지워지며, 되돌릴 수 없습니다.`)) return;
+  await clearRoom(cid);
+  delete state.rooms[cid];
+  state.chars = state.chars.filter((c) => c.id !== cid);
+  state.cur = state.chars[0].id;
+  state.messages = roomOf(state.cur);
+  saveChars(); refreshView();
+  syncSettings();
+  uploadAssets({ avatars: { [cid]: '' }, decos: { [cid]: { npc: '', pc: '' } } });
+  $('#settings').hidden = true;
+  applyTheme(); openList();
+  toast(`${name}을(를) 삭제했습니다.`);
+});
+
+// ------------------------------------------------------------------ 기기 연결
+$('#btn-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(state.config.userId); toast('연결 코드를 복사했습니다.'); }
+  catch (e) { toast('복사하지 못했습니다. 코드를 길게 눌러 직접 복사해야 합니다.'); }
+});
+$('#btn-link').addEventListener('click', async () => {
+  let code = $('#f-link').value.trim().replace(/\s+/g, '');
+  if (code.includes('-')) code = code.toUpperCase();
+  if (!code) { toast('다른 기기의 연결 코드를 입력해야 합니다.'); return; }
+  if (code === state.config.userId) { toast('이미 이 기기의 코드입니다.'); return; }
+  const server = $('#f-server').value.trim() || state.config.server;
+  const token = $('#f-token').value.trim() || state.config.token;
+  if (!server || !token) { toast('서버 주소와 접속 토큰을 먼저 입력해야 합니다.'); return; }
+  state.config.server = server; state.config.token = token;
+  let res;
+  try { res = await api('/api/sync', { userId: code, since: 0, settingsTs: 0 }); }
+  catch (e) { toast('불러오지 못했습니다: ' + e.message); return; }
+  if (!res.settings && !(res.messages || []).length) { toast('이 코드로 저장된 내용이 없습니다. 코드를 확인해야 합니다.', 3600); return; }
+  if (!confirm('이 기기의 캐릭터 설정과 대화 기록을 연결한 기기의 것으로 바꿉니다.')) return;
+  await flushSync();
+  Object.assign(state.config, { userId: code, syncSince: 0, settingsTs: 0, assetsTs: 0, migrated: true, clearedAt: res.clearedAt || 0 });
+  writeLS('cc.config', state.config); saveConfigForSW();
+  await clearMsgs();
+  Object.keys(state.rooms).forEach((k) => { state.rooms[k] = []; });
+  state.messages = roomOf(state.cur);
+  await syncNow();
+  state.messages = roomOf(state.cur);
+  if (window.Notification && Notification.permission === 'granted') subscribePush(false).catch(() => {});
+  openSettings();
+  applyTheme(); render(true);
+  toast('연결되었습니다. 이제 두 기기가 캐릭터를 공유합니다.', 3200);
+});
+
+// ------------------------------------------------------------------ notifications
+function b64ToU8(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+function updateNotifyStatus(extra) {
+  let t = '';
+  if (!('Notification' in window) || !('serviceWorker' in navigator)) t = '이 브라우저는 알림을 지원하지 않습니다.';
+  else if (isIOS() && !isStandalone()) t = '아이폰은 홈 화면에 추가한 앱에서만 알림을 켤 수 있습니다.';
+  else if (Notification.permission === 'granted') t = '알림이 켜져 있습니다.';
+  else if (Notification.permission === 'denied') t = '알림이 차단되어 있습니다. 설정 → 알림에서 허용해야 합니다.';
+  else t = '알림이 꺼져 있습니다.';
+  $('#notify-status').textContent = extra || t;
+  const on = !!(window.Notification && Notification.permission === 'granted' && !(isIOS() && !isStandalone()));
+  const off = !on && !!(window.Notification && Notification.permission === 'denied');
+  $('#notify-card').classList.toggle('on', on);
+  $('#notify-card').classList.toggle('off', off);
+  $('#notify-title').textContent = on ? '알림 켜짐' : off ? '알림 차단됨' : '알림 꺼짐';
+  if (!extra) $('#notify-status').textContent = on ? '이 기기에서 선톡 알림을 받습니다.' : t;
+  $('#btn-notify').textContent = (window.Notification && Notification.permission === 'granted') ? '다시 연결' : '알림 켜기';
+}
+async function subscribePush(ask) {
+  const { server, token } = Object.assign({}, state.config, { server: $('#f-server').value.trim() || state.config.server, token: $('#f-token').value.trim() || state.config.token });
+  if (!server || !token) { toast('서버 주소와 접속 토큰을 먼저 입력하고 저장해야 합니다.'); return; }
+  state.config.server = server; state.config.token = token; writeLS('cc.config', state.config); saveConfigForSW();
+  if (ask) {
+    const p = await Notification.requestPermission();
+    if (p !== 'granted') { updateNotifyStatus(); return; }
+  } else if (Notification.permission !== 'granted') return;
+  updateNotifyStatus('알림 연결 중입니다…');
+  const reg = await Promise.race([
+    navigator.serviceWorker.ready,
+    sleep(8000).then(() => { throw new Error('서비스워커를 시작하지 못했습니다. sw.js와 icons 폴더가 제대로 올라갔는지 확인해야 합니다.'); })
+  ]);
+  let publicKey;
+  try {
+    const r = await fetch(server.replace(/\/+$/, '') + '/api/vapid');
+    publicKey = (await r.json()).publicKey;
+  } catch (e) { throw new Error('서버에 연결하지 못했습니다. 서버 주소를 확인해야 합니다.'); }
+  if (!publicKey) throw new Error('서버에서 알림 키를 받지 못했습니다. Worker의 KV 연결(이름 KV)을 확인해야 합니다.');
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const cur = sub.options && sub.options.applicationServerKey;
+    const same = cur && btoa(String.fromCharCode(...new Uint8Array(cur))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === publicKey;
+    if (!same) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(publicKey) });
+  await api('/api/subscribe', { subscription: sub.toJSON() });
+  syncSettings();
+  if (ask) updateNotifyStatus('알림이 켜졌습니다. 테스트 알림으로 확인할 수 있습니다.');
+}
+$('#btn-notify').addEventListener('click', () => {
+  if (isIOS() && !isStandalone()) { updateNotifyStatus(); return; }
+  subscribePush(true).catch((e) => { updateNotifyStatus('알림 연결 실패: ' + e.message); toast('알림 연결 실패: ' + e.message, 4500); });
+});
+$('#btn-test').addEventListener('click', () => {
+  api('/api/test-push', { cid: state.cur }).then((r) => toast(r.ok ? '테스트 알림을 보냈습니다. 앱을 닫고 기다려 보세요.' : '알림 전송 실패 (' + r.status + ')'))
+    .catch((e) => toast(e.message));
+});
+$('#btn-proactive-now').addEventListener('click', async () => {
+  const btn = $('#btn-proactive-now');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  toast('선톡을 만드는 중입니다…', 60000);
+  const why = {
+    'no settings': '캐릭터 설정을 먼저 저장해야 합니다.',
+    quota: '지금은 AI 사용 한도를 다 써서 선톡을 만들 수 없습니다.',
+    busy: '지금 AI 서버가 붐빕니다. 잠시 뒤 다시 시도해야 합니다.',
+    blocked: 'AI가 이 대화 흐름에서는 선톡을 만들지 않았습니다.'
+  };
+  try {
+    await syncSettings();
+    const r = await api('/api/proactive-now', { cid: state.cur });
+    if (r.sent) {
+      await pullInbox();
+      $('#settings').hidden = true; applyTheme(); render(true);
+      toast('선톡이 도착했습니다.');
+    } else {
+      toast(why[r.skipped] || '선톡을 보내지 못했습니다.', 4000);
+    }
+  } catch (e) { toast(e.message, 4000); }
+  finally { btn.disabled = false; }
+});
+
+// ------------------------------------------------------------------ 장기 기억
+// 최근 30개는 그대로 AI에 보내고, 그보다 오래된 대화가 20개 넘게 쌓이면 요약해서 '기억'에 합침
+const MEM_WINDOW = 30, MEM_BATCH = 20;
+let memBusy = false;
+function memSource(cid, force) {
+  const c = charById(cid) || {};
+  const usable = roomOf(cid).filter((m) => !m.failed);
+  const pool = force ? usable : usable.slice(0, Math.max(0, usable.length - MEM_WINDOW));
+  return pool.filter((m) => m.ts > (c.memSince || 0));
+}
+async function updateMemory(cid, force) {
+  const c = charById(cid);
+  if (!c || memBusy || inQuota() || !state.config.server || !state.config.token) return 'skip';
+  let pend = memSource(cid, force);
+  if (!pend.length || (!force && pend.length < MEM_BATCH)) return 'none';
+  pend = pend.slice(0, 200);
+  memBusy = true;
+  try {
+    const r = await api('/api/memory', {
+      cid, settings: { name: c.name }, memory: c.memory || '',
+      messages: pend.map((m) => ({ role: m.role, text: m.text || '', ts: m.ts, call: m.call, dur: m.dur, hadImage: !!(m.image || m.img) }))
+    });
+    if (r.skipped || typeof r.memory !== 'string') return r.skipped || 'fail';
+    const cc = charById(cid); if (!cc) return 'skip';
+    cc.memory = r.memory; cc.memSince = pend[pend.length - 1].ts; cc.memAt = Date.now();
+    saveChars(); refreshView(); syncSettings();
+    return 'ok';
+  } finally { memBusy = false; }
+}
+function paintMemInfo(d) {
+  const at = d.memAt ? new Date(d.memAt) : null;
+  $('#mem-info').textContent = at ? `최근 정리 ${at.getMonth() + 1}월 ${at.getDate()}일 ${hhmm(d.memAt)}` : '아직 정리 전';
+}
+$('#btn-mem').addEventListener('click', async () => {
+  const btn = $('#btn-mem');
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = '정리하는 중…';
+  try {
+    const r = await updateMemory(state.cur, true);
+    if (r === 'ok') {
+      Object.assign(state.draft, pick(charById(state.cur), ['memory', 'memSince', 'memAt']));
+      state.draftMemOrig = state.draft.memory;
+      $('#f-memory').value = state.draft.memory; paintMemInfo(state.draft);
+      toast('기억을 정리했습니다.');
+    } else if (r === 'none') toast('새로 정리할 대화가 없습니다.');
+    else if (r === 'quota') toast('지금은 AI 사용 한도를 다 써서 정리할 수 없습니다.', 3600);
+    else toast('정리하지 못했습니다. 잠시 뒤 다시 시도해야 합니다.', 3600);
+  } catch (e) { toast(e.message, 3600); }
+  finally { btn.disabled = false; btn.textContent = '지금 정리하기'; }
+});
+
+// ------------------------------------------------------------------ 메시지 길게 누르기 (복사·삭제·다시 받기)
+function lastReplyGroup(cid) {
+  const room = roomOf(cid);
+  let i = room.length - 1;
+  const g = [];
+  while (i >= 0 && room[i].role === 'assistant') { if (!room[i].call) g.unshift(room[i]); i--; }
+  return g;
+}
+function openMsgMenu(id) {
+  const m = roomOf(state.cur).find((x) => x.id === id);
+  if (!m) return;
+  state.menuMsg = m;
+  window.getSelection && window.getSelection().removeAllRanges();
+  const canRegen = m.role === 'assistant' && !m.call && lastReplyGroup(state.cur).includes(m) && !state.replying;
+  $('#mm-copy').hidden = !m.text;
+  $('#mm-regen').hidden = !canRegen;
+  document.querySelectorAll('#list .picked').forEach((el) => el.classList.remove('picked'));
+  const row = document.querySelector(`#list [data-id="${id}"]`);
+  if (row) row.classList.add('picked');
+  $('#msg-menu').hidden = false;
+  placeMsgMenu(row);
+  if (navigator.vibrate) navigator.vibrate(8);
+}
+// 누른 말풍선 바로 위에 메뉴를 띄움 (위쪽 자리가 모자라면 아래)
+function placeMsgMenu(row) {
+  const pop = $('.mm-pop'), arrow = $('.mm-arrow');
+  const b = (row && row.querySelector('.bubble, .call-chip')) || row;
+  if (!b) return;
+  const r = b.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight, vw = window.innerWidth;
+  const topLimit = ($('#top').getBoundingClientRect().bottom || 60) + 8;
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), vw - w - 8);
+  const above = r.top - h - 12 >= topLimit;
+  pop.style.left = left + 'px';
+  pop.style.top = (above ? r.top - h - 12 : Math.min(r.bottom + 12, window.innerHeight - h - 12)) + 'px';
+  pop.classList.toggle('below', !above);
+  arrow.style.left = Math.min(Math.max(14, r.left + r.width / 2 - left), w - 14) + 'px';
+}
+function closeMsgMenu() {
+  $('#msg-menu').hidden = true;
+  document.querySelectorAll('#list .picked').forEach((el) => el.classList.remove('picked'));
+  state.menuMsg = null;
+}
+async function deleteMsg(m) {
+  const room = roomOf(m.cid);
+  const i = room.indexOf(m);
+  if (i >= 0) room.splice(i, 1);
+  await delMsgs([m.id]);
+  deletedRows.set(m.id, { id: m.id, cid: m.cid, role: m.role, ts: m.ts, del: true });
+  queueSync({ id: m.id });
+}
+$('#msg-menu').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b && e.target.closest('.mm-pop')) return;
+  if (Date.now() - (state.menuAt || 0) < 450) return;   // 방금 뜬 메뉴는 잠깐 눌러도 반응 안 함
+  const m = state.menuMsg, act = b && b.dataset.act;
+  closeMsgMenu();
+  if (!m || !act || act === 'cancel') return;
+  if (act === 'copy') {
+    try { await navigator.clipboard.writeText(m.text); toast('복사했습니다.'); } catch (err) { toast('복사하지 못했습니다.'); }
+  } else if (act === 'del') {
+    await deleteMsg(m); renderList(); toast('메시지를 지웠습니다.');
+  } else if (act === 'regen') {
+    if (state.replying) return;
+    for (const x of lastReplyGroup(state.cur)) await deleteMsg(x);
+    state.error = false; renderList(true);
+    reply(0, state.cur);
+  }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#msg-menu').hidden) closeMsgMenu(); });
+(function longPress() {
+  const list = $('#list');
+  let t = null, sx = 0, sy = 0, fired = false;
+  const target = (e) => { const row = e.target.closest('.msg[data-id]'); return row && e.target.closest('.bubble, .call-chip') ? row : null; };
+  list.addEventListener('touchstart', (e) => {
+    fired = false;
+    const row = target(e); if (!row) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+    clearTimeout(t); t = setTimeout(() => { t = null; fired = true; state.menuAt = Date.now(); openMsgMenu(row.dataset.id); }, 480);
+  }, { passive: true });
+  list.addEventListener('touchmove', (e) => { if (t && Math.hypot(e.touches[0].clientX - sx, e.touches[0].clientY - sy) > 10) { clearTimeout(t); t = null; } }, { passive: true });
+  // 메뉴가 뜬 뒤 손을 떼는 동작은 무시 (그 자리 버튼이 눌리거나 글자가 선택되지 않게)
+  const end = (e) => { clearTimeout(t); t = null; if (fired) { fired = false; if (e.cancelable) e.preventDefault(); } };
+  list.addEventListener('touchend', end, { passive: false });
+  $('#msg-menu').addEventListener('touchend', end, { passive: false });
+  ['touchcancel', 'scroll'].forEach((ev) => list.addEventListener(ev, () => { clearTimeout(t); t = null; }, { passive: true }));
+  // 컴퓨터: 오른쪽 클릭
+  list.addEventListener('contextmenu', (e) => { const row = target(e); if (row) { e.preventDefault(); if (!fired) state.menuAt = 0; openMsgMenu(row.dataset.id); } });
+})();
+
+// ------------------------------------------------------------------ 대화 목록 (캐릭터 선택)
+function listTime(ts) {
+  if (dayKey(ts) === dayKey(Date.now())) return hhmm(ts);
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (dayKey(ts) === dayKey(y)) return '어제';
+  const d = new Date(ts); return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
+function previewOf(m) {
+  if (!m) return { t: '대화를 시작해 보세요.', cls: 'empty' };
+  if (m.call) return m.call === 'done' ? { t: '음성 통화 ' + fmtDur(m.dur) } : { t: m.call === 'missed' ? '부재중 전화' : '거절한 전화', cls: 'bad' };
+  if (m.image || (m.img && !m.text)) return { t: '사진' };
+  return { t: m.text || '' };
+}
+function roomAvatar(c, cls) {
+  const st = c.avatar ? `background-image:url('${c.avatar}')` : `background-image:linear-gradient(135deg,${tint(hexRgb(c.accent || '#2EA3E0'), 0.5)},${c.accent || '#2EA3E0'})`;
+  return `<span class="r-av ${cls || ''}" style="${st}">${c.avatar ? '' : esc((c.name || '?').slice(0, 1))}</span>`;
+}
+const PHONE_X = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PHONE}<path d="m15 3 5 5M20 3l-5 5"/></svg>`;
+function renderRooms() {
+  const kakao = state.app.theme === 'kakao';
+  const items = state.chars.map((c) => {
+    const room = roomOf(c.id), last = room[room.length - 1], n = unreadOf(c.id), pv = previewOf(last);
+    const acc = c.accent || '#2EA3E0';
+    const pvHtml = pv.cls === 'bad' ? `<span class="bad">${kakao ? '' : PHONE_X}${esc(pv.t)}</span>` : `<span class="${pv.cls || ''}">${esc(pv.t)}</span>`;
+    const label = `${c.name}${n ? ', 안 읽은 메시지 ' + n + '개' : ''}`;
+    if (kakao) {
+      return `<li><button type="button" class="r-row" data-room="${c.id}" aria-label="${esc(label)}">${roomAvatar(c, 'sq')}
+        <span class="r-mid"><b>${esc(c.name)}</b><span class="r-pv">${pvHtml}</span></span>
+        <span class="r-side"><time>${last ? listTime(last.ts) : ''}</time>${n ? `<i class="r-badge" style="background:${acc}">${n > 99 ? '99+' : n}</i>` : ''}</span></button></li>`;
+    }
+    return `<li><button type="button" class="r-row" data-room="${c.id}" aria-label="${esc(label)}"><i class="r-dot" style="${n ? 'background:' + acc : ''}"></i>${roomAvatar(c)}
+      <span class="r-mid"><span class="r-line"><b>${esc(c.name)}</b><time>${last ? listTime(last.ts) : ''}</time><svg width="7" height="12" viewBox="0 0 6 10" fill="none" stroke="#C4C4C7" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m1 1 4 4-4 4"/></svg></span><span class="r-pv">${pvHtml}</span></span></button></li>`;
+  }).join('');
+  const left = MAX_CHARS - state.chars.length;
+  const plus = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  const add = left > 0 ? `<button type="button" class="r-add" data-add-char><span class="r-add-ic">${plus}</span><span><b>캐릭터 추가</b><small>${left}명 더 추가할 수 있습니다</small></span></button>` : '';
+  const head = kakao
+    ? `<div class="r-head kk"><h1>채팅</h1>${left > 0 ? `<button type="button" class="icon-btn" data-add-char aria-label="캐릭터 추가"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M12 8v5M9.5 10.5h5"/></svg></button>` : ''}</div>`
+    : `<div class="r-head im"><span></span>${left > 0 ? `<button type="button" class="icon-btn" data-add-char aria-label="캐릭터 추가"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>` : ''}</div><h1 class="r-title">메시지</h1>`;
+  const el = $('#rooms');
+  el.className = kakao ? 'kk' : 'im';
+  el.innerHTML = `<div class="r-wrap">${head}<ul class="r-list">${items}</ul>${add}</div>`;
+}
+function openList() {
+  state.view = 'list';
+  if (state.search !== null) { state.search = null; state.searchHits = []; }
+  renderRooms();
+  $('#rooms').hidden = false;
+  $('#rooms').scrollTop = 0;
+}
+function openRoom(cid) {
+  if (!charById(cid)) return;
+  state.cur = cid;
+  state.view = 'room';
+  state.messages = roomOf(cid);
+  state.search = null; state.searchHits = []; state.error = false;
+  saveChars(); refreshView();
+  $('#rooms').hidden = true;
+  applyTheme(); render(true); updateSendBtn();
+  markSeen(cid).then(() => { if (!unreadOthers() && navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {}); });
+}
+function addChar() {
+  if (state.chars.length >= MAX_CHARS) return;
+  const used = state.chars.map((c) => (c.accent || '').toUpperCase());
+  const id = 'c' + Date.now().toString(36);
+  const base = omit(DEFAULT_SETTINGS, APP_KEYS);
+  state.chars.push(Object.assign(base, {
+    id, name: '캐릭터', avatar: '',
+    accent: CHAR_COLORS.find((c) => !used.includes(c.toUpperCase())) || CHAR_COLORS[0],
+    proactive: false   // 새 캐릭터는 선톡이 꺼진 채로 시작
+  }));
+  state.rooms[id] = [];
+  saveChars();
+  syncSettings();
+  openRoom(id);
+  state.setTab = 'char';
+  openSettings();
+}
+
+// ------------------------------------------------------------------ boot
+// ------------------------------------------------------------------ 키보드 대응 (iOS)
+// 키보드가 올라오면 보이는 영역 높이에 앱을 맞추고, 페이지가 위로 밀리지 않게 되돌립니다.
+(function keepLayoutWithKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const list = () => $('#list');
+  let fullH = window.innerHeight;
+  const fit = () => {
+    const l = list();
+    const nearBottom = l.scrollHeight - l.scrollTop - l.clientHeight < 80;
+    document.documentElement.style.setProperty('--app-h', vv.height + 'px');
+    const shift = vv.offsetTop ? `translateY(${vv.offsetTop}px)` : '';
+    $('#app').style.transform = shift;
+    $('#settings').style.transform = shift;
+    if (vv.offsetLeft) window.scrollTo(0, 0);
+    if (vv.height > fullH) fullH = vv.height;
+    document.body.classList.toggle('kb-open', fullH - vv.height > 120);
+    window.scrollTo(0, 0);
+    if (nearBottom) l.scrollTop = l.scrollHeight;
+  };
+  vv.addEventListener('resize', () => {
+    fit();
+    // 설정 화면에서 누른 입력칸이 키보드에 가리지 않게, 설정 화면 안에서 스크롤합니다
+    const el = document.activeElement;
+    if (el && el.closest && el.closest('#settings')) setTimeout(() => el.scrollIntoView({ block: 'center' }), 60);
+  });
+  vv.addEventListener('scroll', fit);
+  document.addEventListener('focusin', (e) => {
+    if (e.target.closest && e.target.closest('#settings') && document.body.classList.contains('kb-open')) {
+      setTimeout(() => e.target.scrollIntoView({ block: 'center' }), 60);
+    }
+  });
+  window.addEventListener('orientationchange', () => { fullH = 0; setTimeout(fit, 300); });
+  fit();
+})();
+
+// 카카오톡 테마: 대화 목록이 반투명 헤더 밑으로 흘러가게, 헤더 높이를 변수로 둠
+if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', $('#top').offsetHeight + 'px')).observe($('#top'));
+
+(async function boot() {
+  try { state.wallImage = await getBlob('wallImage'); } catch (e) { /* 없음 */ }
+  applyTheme();
+  try {
+    const seen = new Set();
+    const all = (await allMsgs()).sort((a, b) => a.ts - b.ts).filter((m) => (seen.has(m.id) ? false : seen.add(m.id)));
+    for (const m of all) {
+      m.cid = m.cid || 'c1';
+      if (state.rooms[m.cid]) state.rooms[m.cid].push(m);
+    }
+    for (const k of Object.keys(state.rooms)) state.rooms[k] = state.rooms[k].slice(-400);
+  } catch (e) { /* 비어 있음 */ }
+  // 알림을 눌러 열었으면 그 캐릭터 방으로
+  const q = new URLSearchParams(location.search).get('room');
+  if (q && charById(q)) state.cur = q;
+  if (q) history.replaceState(null, '', location.pathname);
+  state.messages = roomOf(state.cur);
+  saveChars(); refreshView(); applyTheme();
+  markSeen(state.cur);
+  render(true);
+  updateSendBtn();
+  if (isIOS() && !isStandalone() && !readLS('cc.hint', false)) $('#install-hint').hidden = false;
+  $('#install-close').addEventListener('click', () => { $('#install-hint').hidden = true; writeLS('cc.hint', true); });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data === 'inbox') pullInbox();
+      if (e.data && e.data.type === 'open') pullInbox().then(() => { if (!state.call) { $('#settings').hidden = true; openRoom(e.data.cid); } });
+    });
+  }
+  saveConfigForSW();
+  if (window.Notification && Notification.permission === 'granted') subscribePush(false).catch(() => {});
+  syncThenPull();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { syncThenPull(); if (state.view === 'room') markSeen(state.cur).then(() => renderTop()); }
+    else flushSync();
+  });
+})();
