@@ -37,7 +37,7 @@ const SWATCHES = ['#007AFF', '#FFC633', '#FF8FAB'];   // 파랑·노랑·핑크 
 const APP_KEYS = ['theme'];          // 모든 방 공통 설정 (배경은 방마다 따로)
 const BIG_KEYS = ['avatar', 'decoNpc', 'decoPc', 'emoMe', 'emoChar'];        // 이미지: 설정 동기화 대신 assets로 주고받음
 const DECO_W = { '작게': 26, '보통': 34, '크게': 44 };
-const MAX_CHARS = 3;
+const MAX_CHARS = 5;
 const CHAR_COLORS = ['#007AFF', '#FF8FAB', '#FFC633'];
 const WALLS = ['기본', '도트', '스카이'];
 
@@ -787,6 +787,10 @@ async function applyUserTr(map) {
 }
 async function reply(attempt = 0, cid = state.cur) {
   if (state.replying && attempt === 0) { state.replyTimer = setTimeout(() => reply(0, cid), 1200); return; }
+  // 이미 앞 답장에서 다 받은 경우(빠르게 여러 번 보냈을 때 예약된 답장 등): 새로 보낸 말이 없으면 건너뜀
+  const usable = roomOf(cid).filter((m) => !m.failed && !m.call);
+  const lastMsg = usable[usable.length - 1];
+  if (!lastMsg || lastMsg.role !== 'user') return;
   state.replying = true;
   const settings = omit(viewOf(cid), BIG_KEYS);
   const room = roomOf(cid);
