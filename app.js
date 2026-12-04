@@ -25,8 +25,10 @@ const DEFAULT_SETTINGS = {
   wall: '기본',
   accent: '#007AFF',
   decoNpc: '', decoPc: '', decoNpcR: 1, decoPcR: 1, decoSize: '보통',  // 말풍선 장식 PNG (카카오톡 테마)
-  memory: '', memSince: 0, memAt: 0                                  // 장기 기억 (오래된 대화 요약)
+  memory: '', memSince: 0, memAt: 0,                                 // 장기 기억 (오래된 대화 요약)
+  bilingual: false, lang: '영어'                                     // 외국어 캐릭터: 원문 + 한국어 번역
 };
+const LANGS = ['영어', '일본어', '중국어'];
 const SWATCHES = ['#007AFF', '#FFC633', '#FF8FAB'];   // 파랑·노랑·핑크 + 직접 고르기
 const APP_KEYS = ['theme'];          // 모든 방 공통 설정 (배경은 방마다 따로)
 const BIG_KEYS = ['avatar', 'decoNpc', 'decoPc'];        // 이미지: 설정 동기화 대신 assets로 주고받음
@@ -330,8 +332,10 @@ function decoFor(dir) {
   return { src, w, h: Math.round(w * r) };
 }
 function textBubble(m, hit, deco) {
-  if (!deco || !m.text) return `<div class="bubble${hit}">${esc(m.text)}</div>`;
-  return `<div class="bubble has-deco${hit}" style="--dw:${deco.w}px"><span>${esc(m.text)}</span><img class="b-deco" src="${deco.src}" alt="" aria-hidden="true" draggable="false"></div>`;
+  const body = m.tr ? `<span class="b-org">${esc(m.text)}</span><span class="b-tr">${esc(m.tr)}</span>` : esc(m.text);
+  const tc = m.tr ? ' has-tr' : '';
+  if (!deco || !m.text) return `<div class="bubble${tc}${hit}">${body}</div>`;
+  return `<div class="bubble has-deco${tc}${hit}" style="--dw:${deco.w}px"><span>${body}</span><img class="b-deco" src="${deco.src}" alt="" aria-hidden="true" draggable="false"></div>`;
 }
 // 장식이 위로 튀어나온 만큼 자리 벌림 (말풍선에 30%쯤 걸침)
 function decoGap(m, dir, first) {
@@ -454,6 +458,7 @@ function queueSync(m) {
 function rowOf(m) {
   const r = { id: m.id, cid: m.cid || 'c1', role: m.role, text: m.text || '', ts: m.ts, img: !!(m.image || m.img), failed: !!m.failed };
   if (m.call) { r.call = m.call; r.dur = m.dur || 0; }
+  if (m.tr) r.tr = m.tr;
   return r;
 }
 async function flushSync() {
@@ -486,6 +491,8 @@ async function syncNow() {
       c.migrated = true; writeLS('cc.config', c);
       await syncSettings();
     }
+    // 번역 기능 업데이트: 이전 버전에서 이미 받아 둔 메시지의 번역을 받으려고 기록을 한 번 처음부터 다시 맞춤
+    if (!c.trSynced) { c.syncSince = 0; c.trSynced = true; }
     const res = await api('/api/sync', { since: c.syncSince || 0, settingsTs: c.settingsTs || 0 });
     let changed = false;
     if ((res.clearedAt || 0) > (c.clearedAt || 0)) {
@@ -530,12 +537,14 @@ async function syncNow() {
       }
       if (local) {
         if (!!local.failed !== !!sm.failed) { local.failed = sm.failed; await putMsg(local); changed = true; }
+        if (sm.tr && local.tr !== sm.tr) { local.text = sm.text; local.tr = sm.tr; delete local.trNeed; await putMsg(local); changed = true; }
         continue;
       }
       const cid = sm.cid || 'c1';
       if (!charById(cid)) continue;
       if ((c.cleared && c.cleared[cid] || 0) > sm.ts) continue;
       const m = { id: sm.id, cid, role: sm.role, text: sm.text, ts: sm.ts, img: sm.img, failed: sm.failed, read: true };
+      if (sm.tr) m.tr = sm.tr;
       if (sm.call) { m.call = sm.call; m.dur = sm.dur || 0; }
       roomOf(cid).push(m); await putMsg(m); changed = true;
     }
@@ -607,7 +616,7 @@ async function send() {
   state.error = false;
   const cid = state.cur;
   if (img) await addMessage({ cid, role: 'user', image: img, text: '', read: false });
-  if (text) await addMessage({ cid, role: 'user', text, read: false });
+  if (text) await addMessage(Object.assign({ cid, role: 'user', text, read: false }, viewOf(cid).bilingual ? { trNeed: true } : {}));
   updateSendBtn();
   renderList(true);
   clearTimeout(state.replyTimer);
@@ -622,7 +631,8 @@ function buildHistory(cid = state.cur) {
   const offset = usable.length - recent.length;
   // 마지막 캐릭터 메시지 이후의 사진만 실제 이미지로 보냅니다
   return recent.map((m, i) => ({
-    role: m.role, text: m.text || '', ts: m.ts,
+    id: m.id, role: m.role, text: m.text || '', ts: m.ts,
+    needTr: m.trNeed && !m.tr && offset + i > lastAssistant ? true : undefined,   // 마지막 답장 뒤에 보낸 말만 번역
     image: m.image && offset + i > lastAssistant ? m.image : undefined,
     hadImage: !!(m.image || m.img),
     call: m.call || undefined, dur: m.dur || undefined
@@ -636,6 +646,16 @@ function showDialog(text) {
 }
 $('#dialog-ok').addEventListener('click', () => { $('#dialog').hidden = true; });
 
+// 번역 모드: 내가 한국어로 보낸 말을 캐릭터 언어로 바꾸고, 한국어는 번역 줄로 내림
+async function applyUserTr(map) {
+  if (!map) return;
+  for (const m of allMessages()) {
+    const t = map[m.id];
+    if (!t || m.role !== 'user' || m.tr) continue;
+    m.tr = m.text; m.text = t; delete m.trNeed;
+    await putMsg(m); queueSync(m);
+  }
+}
 async function reply(attempt = 0, cid = state.cur) {
   if (state.replying && attempt === 0) { state.replyTimer = setTimeout(() => reply(0, cid), 1200); return; }
   state.replying = true;
@@ -702,13 +722,16 @@ async function reply(attempt = 0, cid = state.cur) {
     if (wait > 0) await sleep(wait);
     const bubbles = data.bubbles || [];
     const ids = (data.items || []).map((it) => it.msgId);
+    await applyUserTr(data.userTr);
+    const trs = data.trs || [];
+    if (viewOf(cid).bilingual && !('trs' in data) && !state.trWarned) { state.trWarned = true; toast('서버(worker.js)가 예전 버전이라 번역이 나오지 않습니다.'); }
     for (let i = 0; i < bubbles.length; i++) {
       if (i > 0) { state.typing = true; renderList(); await sleep(Math.min(2200, 650 + bubbles[i].length * 45)); }
       state.typing = false;
       // 답장을 기다리는 동안 보낸 메시지가 있으면, 답장을 그 앞에 끼워 넣습니다 (그 메시지는 다음 답장에서 받음)
       const sentDuring = room.some((m) => m.role === 'user' && m.ts > t0);
       if (ids[i] && room.some((m) => m.id === ids[i])) continue; // 알림으로 먼저 받은 경우
-      await addMessage({ id: ids[i], cid, role: 'assistant', text: bubbles[i], ts: sentDuring ? t0 + i + 1 : Date.now() });
+      await addMessage(Object.assign({ id: ids[i], cid, role: 'assistant', text: bubbles[i], ts: sentDuring ? t0 + i + 1 : Date.now() }, trs[i] ? { tr: trs[i] } : {}));
       if (sentDuring) room.sort((x, y) => x.ts - y.ts);
       renderList();
     }
@@ -754,7 +777,7 @@ async function pullInboxNow() {
       if (it.call) continue;   // 친구용: 전화 기능 없음
       const id = it.msgId || 'p' + it.id;
       if (roomOf(cid).some((m) => m.id === id)) continue;
-      await addMessage({ id, cid, role: 'assistant', text: it.text, ts: it.ts, read: true });
+      await addMessage(Object.assign({ id, cid, role: 'assistant', text: it.text, ts: it.ts, read: true }, it.tr ? { tr: it.tr } : {}));
       roomOf(cid).sort((a, b) => a.ts - b.ts);
       if (cid === state.cur) added++;
     }
@@ -801,7 +824,7 @@ document.addEventListener('click', (e) => {
 // ------------------------------------------------------------------ settings
 const FIELDS = ['name', 'notifyName', 'profile', 'tone', 'examples', 'me', 'extra', 'away', 'memory'];
 const CHIPS = ['proactiveFreq', 'decoSize'];
-const SWITCHES = ['split', 'proactive'];
+const SWITCHES = ['split', 'proactive', 'bilingual'];
 
 function openSettings() {
   const d = state.draft = Object.assign({}, state.settings);
@@ -847,6 +870,12 @@ function paintSettingsAccent(hex) {
 function paintDraft() {
   const d = state.draft;
   SWITCHES.forEach((k) => $('#f-' + k).setAttribute('aria-checked', String(!!d[k])));
+  // 외국어 캐릭터
+  $('#lang-box').hidden = !d.bilingual;
+  const lang = d.lang || '영어';
+  document.querySelectorAll('#f-lang-chips button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === lang)));
+  const li = $('#f-lang');
+  if (document.activeElement !== li) li.value = LANGS.includes(lang) ? '' : lang;
   CHIPS.forEach((k) => document.querySelectorAll('#f-' + k + ' button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === d[k]))));
   paintSettingsAccent(d.accent);
   document.querySelectorAll('#f-theme button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.theme)));
@@ -896,6 +925,8 @@ function paintDraft() {
 document.querySelectorAll('.switch').forEach((sw) => sw.addEventListener('click', () => {
   const k = sw.id.replace('f-', ''); state.draft[k] = !state.draft[k]; paintDraft();
 }));
+$('#f-lang-chips').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) { state.draft.lang = b.dataset.v; $('#f-lang').value = ''; paintDraft(); } });
+$('#f-lang').addEventListener('input', (e) => { state.draft.lang = e.target.value.trim() || '영어'; paintDraft(); });
 $('#f-theme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.draft.theme = b.dataset.v; paintDraft(); } });
 $('#f-wall').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
