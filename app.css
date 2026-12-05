@@ -451,12 +451,12 @@ body:not(.set-kakao) .kakao-only{display:none}
 .bubble.fx-loud{font-size:26px!important;font-weight:800;line-height:1.22!important;padding:10px 16px!important;letter-spacing:-0.03em}
 .bubble.fx-loud .b-tr{font-size:15px;font-weight:400;opacity:.85}
 .b-secret{position:relative;display:block;cursor:pointer;min-width:96px}
-.b-secret .b-hide{display:block;filter:blur(6px);opacity:.55;transition:filter .25s,opacity .25s;-webkit-user-select:none;user-select:none}
-.b-secret .b-eye{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:500;white-space:nowrap}
+.b-secret .b-hide{display:block;filter:blur(6px);opacity:.55;transition:filter .45s ease,opacity .45s ease;-webkit-user-select:none;user-select:none}
+.b-secret .b-eye{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:500;white-space:nowrap;transition:opacity .35s ease}
 .in .b-secret .b-eye{color:#56687A}
 .out .b-secret .b-eye{color:var(--on-accent)}
 .b-secret.open .b-hide{filter:none;opacity:1}
-.b-secret.open .b-eye{display:none}
+.b-secret.open .b-eye{opacity:0;pointer-events:none}
 .bubble.b-unsent{display:flex;flex-direction:column;align-items:flex-start;gap:4px;cursor:pointer;font-size:14px;text-shadow:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 /* 전송 취소: 글래스 블러 (뒤 배경을 흐리게 해 글자가 또렷하게). 캐릭터는 흰 유리, 나는 포인트 컬러 유리 */
 .in .bubble.b-unsent{background:rgba(255,255,255,.38)!important;backdrop-filter:blur(10px) saturate(1.4)!important;-webkit-backdrop-filter:blur(10px) saturate(1.4)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)!important;color:#5E6C7A!important}
@@ -482,6 +482,9 @@ body:not(.set-kakao) .kakao-only{display:none}
 .mm-react button[data-react="ha"]{font-size:17px}
 .emo-msg{position:relative;max-width:132px}
 .emo-msg img{display:block;width:120px;max-width:100%;height:auto;-webkit-user-drag:none}
+/* 아이메시지 테마: 이모티콘도 보낸 쪽으로 정렬 (내 것은 오른쪽) */
+.theme-imessage .out .emo-msg{align-self:flex-end}
+.theme-imessage .in .emo-msg{align-self:flex-start}
 .theme-kakao .msg.is-emo .meta{align-self:flex-end}
 .bubble.emo-missing{color:#6E7B88!important;font-size:13px}
 /* 메시지 메뉴 반응 줄 */

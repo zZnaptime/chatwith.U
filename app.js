@@ -37,7 +37,7 @@ const SWATCHES = ['#007AFF', '#FFC633', '#FF8FAB'];   // 파랑·노랑·핑크 
 const APP_KEYS = ['theme'];          // 모든 방 공통 설정 (배경은 방마다 따로)
 const BIG_KEYS = ['avatar', 'decoNpc', 'decoPc', 'emoMe', 'emoChar'];        // 이미지: 설정 동기화 대신 assets로 주고받음
 const DECO_W = { '작게': 26, '보통': 34, '크게': 44 };
-const MAX_CHARS = 5;
+const MAX_CHARS = 3;
 const CHAR_COLORS = ['#007AFF', '#FF8FAB', '#FFC633'];
 const WALLS = ['기본', '도트', '스카이'];
 
@@ -424,6 +424,14 @@ function reactChip(m) {
   const who = m.role === 'user' ? '캐릭터 반응' : '내 반응';
   return `<i class="b-react r-${k}" aria-label="${who}: ${(REACTS.find((r) => r[0] === k) || [])[1] || ''}">${reactIcon(k)}</i>`;
 }
+// 별표 지문: *만나고 귀가했다* → 화면에는 안 보이고 캐릭터에게만 상황으로 전달 (m.act)
+const ACT_RE = /\*([^*\n]+)\*/g;
+function splitAct(t) {
+  const acts = [];
+  const text = String(t || '').replace(ACT_RE, (_, x) => { if (x.trim()) acts.push(x.trim()); return ' '; }).replace(/[ \t]{2,}/g, ' ').replace(/ *\n */g, '\n').trim();
+  return { text, act: acts.join(' / ') };
+}
+function isNarr(m) { return !!(m && m.act && !m.text && !m.emo && !m.image && !m.call); }
 function isUnsent(m) { return m.fx === 'unsend' && Date.now() - m.ts > UNSEND_MS; }
 // 이모티콘 그림: 내 것은 내 세트, 캐릭터 것은 (같은 세트면 내 세트) 캐릭터 세트
 function emoSrc(m, s = state.settings) {
@@ -464,7 +472,7 @@ function renderList(forceBottom) {
   const list = $('#list');
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
   const s = state.settings, kakao = s.theme === 'kakao';
-  const ms = state.messages;
+  const ms = state.messages.filter((m) => !isNarr(m));   // 지문만 있는 메시지는 화면에 안 그림
   let html = '';
   let lastOutIdx = -1;
   ms.forEach((m, i) => { if (m.role === 'user') lastOutIdx = i; });
@@ -568,6 +576,7 @@ function rowOf(m) {
   const r = { id: m.id, cid: m.cid || 'c1', role: m.role, text: m.text || '', ts: m.ts, img: !!(m.image || m.img), failed: !!m.failed };
   if (m.call) { r.call = m.call; r.dur = m.dur || 0; }
   if (m.tr) r.tr = m.tr;
+  if (m.act) r.act = m.act;
   ['fx', 'emo', 'myReact', 'charReact'].forEach((k) => { if (m[k]) r[k] = m[k]; });
   return r;
 }
@@ -670,6 +679,7 @@ async function syncNow() {
       if ((c.cleared && c.cleared[cid] || 0) > sm.ts) continue;
       const m = { id: sm.id, cid, role: sm.role, text: sm.text, ts: sm.ts, img: sm.img, failed: sm.failed, read: true };
       if (sm.tr) m.tr = sm.tr;
+      if (sm.act) m.act = sm.act;
       ['fx', 'emo', 'myReact', 'charReact'].forEach((k) => { if (sm[k]) m[k] = sm[k]; });
       if (sm.call) { m.call = sm.call; m.dur = sm.dur || 0; }
       roomOf(cid).push(m); await putMsg(m); changed = true;
@@ -735,15 +745,18 @@ async function markSeen(cid) {
 async function send(fx) {
   if (typeof fx !== 'string') fx = '';
   const ta = $('#msg');
-  const text = ta.value.trim();
+  const { text, act } = splitAct(ta.value.trim());
   const img = state.pendingImage;
-  if (!text && !img) return;
+  if (!text && !act && !img) return;
   ta.value = ''; autoGrow();
   state.pendingImage = null; $('#preview').hidden = true;
   state.error = false;
   const cid = state.cur;
   if (img) await addMessage({ cid, role: 'user', image: img, text: '', read: false });
-  if (text) await addMessage(Object.assign({ cid, role: 'user', text, read: false }, viewOf(cid).bilingual ? { trNeed: true } : {}, fx ? { fx } : {}));
+  if (text) await addMessage(Object.assign({ cid, role: 'user', text, read: false }, act ? { act } : {}, viewOf(cid).bilingual ? { trNeed: true } : {}, fx ? { fx } : {}));
+  else if (act) await addMessage({ cid, role: 'user', text: '', act, read: true });
+  // 지문만 보냈으면 답장을 받지 않고 다음 말과 함께 전달
+  if (!text && !img) { updateSendBtn(); toast('상황을 전달했습니다.', 1600); return; }
   if (fx === 'unsend') setTimeout(() => renderList(), UNSEND_MS + 300);
   updateSendBtn();
   renderList(true);
@@ -764,7 +777,7 @@ function buildHistory(cid = state.cur) {
     image: m.image && offset + i > lastAssistant ? m.image : undefined,
     hadImage: !!(m.image || m.img),
     call: m.call || undefined, dur: m.dur || undefined,
-    fx: m.fx || undefined, emo: m.emo || undefined, myReact: m.myReact || undefined, charReact: m.charReact || undefined
+    fx: m.fx || undefined, emo: m.emo || undefined, myReact: m.myReact || undefined, charReact: m.charReact || undefined, act: m.act || undefined
   }));
 }
 function inQuota() { return (state.config.quotaUntil || 0) > Date.now(); }
@@ -874,7 +887,7 @@ async function reply(attempt = 0, cid = state.cur) {
       if (sentDuring) room.sort((x, y) => x.ts - y.ts);
       renderList();
     }
-    setTimeout(() => updateMemory(cid).catch(() => {}), 1500);
+    // 장기 기억 자동 정리는 끔 (기억 칸은 사용자가 직접 적음)
   } catch (e) {
     state.error = e.message !== 'no server';
     if (state.error) toast(e.message, 4000);
@@ -963,7 +976,8 @@ document.addEventListener('click', (e) => {
     const sec = e.target.closest('#list [data-secret]'), un = e.target.closest('#list [data-unsent]');
     const row = (sec || un) && (sec || un).closest('[data-id]');
     const m = row && roomOf(state.cur).find((x) => x.id === row.dataset.id);
-    if (m && sec) { m._open = !m._open; renderList(); }
+    // 다시 그리지 않고 클래스만 바꿔서 흐림·투명도가 부드럽게 넘어가게
+    if (m && sec) { m._open = !m._open; sec.classList.toggle('open', m._open); sec.setAttribute('aria-label', m._open ? '가리기' : '가려진 메시지 보기'); }
     if (m && un) { m._peek = !m._peek; renderList(); }
   }
   if (e.target.id === 'retry') { state.error = false; reply(0, state.cur); }
@@ -1378,26 +1392,10 @@ async function updateMemory(cid, force) {
   } finally { memBusy = false; }
 }
 function paintMemInfo(d) {
+  $('#mem-info').textContent = '직접 입력'; return;
   const at = d.memAt ? new Date(d.memAt) : null;
   $('#mem-info').textContent = at ? `최근 정리 ${at.getMonth() + 1}월 ${at.getDate()}일 ${hhmm(d.memAt)}` : '아직 정리 전';
 }
-$('#btn-mem').addEventListener('click', async () => {
-  const btn = $('#btn-mem');
-  if (btn.disabled) return;
-  btn.disabled = true; btn.textContent = '정리하는 중…';
-  try {
-    const r = await updateMemory(state.cur, true);
-    if (r === 'ok') {
-      Object.assign(state.draft, pick(charById(state.cur), ['memory', 'memSince', 'memAt']));
-      state.draftMemOrig = state.draft.memory;
-      $('#f-memory').value = state.draft.memory; paintMemInfo(state.draft);
-      toast('기억을 정리했습니다.');
-    } else if (r === 'none') toast('새로 정리할 대화가 없습니다.');
-    else if (r === 'quota') toast('지금은 AI 사용 한도를 다 써서 정리할 수 없습니다.', 3600);
-    else toast('정리하지 못했습니다. 잠시 뒤 다시 시도해야 합니다.', 3600);
-  } catch (e) { toast(e.message, 3600); }
-  finally { btn.disabled = false; btn.textContent = '지금 정리하기'; }
-});
 
 // ------------------------------------------------------------------ 메시지 길게 누르기 (복사·삭제·다시 받기)
 function lastReplyGroup(cid) {
@@ -1535,7 +1533,7 @@ const PHONE_X = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" str
 function renderRooms() {
   const kakao = state.app.theme === 'kakao';
   const items = state.chars.map((c) => {
-    const room = roomOf(c.id), last = room[room.length - 1], n = unreadOf(c.id), pv = previewOf(last);
+    const room = roomOf(c.id), vis = room.filter((m) => !isNarr(m)), last = vis[vis.length - 1], n = unreadOf(c.id), pv = previewOf(last);
     const acc = c.accent || '#2EA3E0';
     const pvHtml = pv.cls === 'bad' ? `<span class="bad">${kakao ? '' : PHONE_X}${esc(pv.t)}</span>` : `<span class="${pv.cls || ''}">${esc(pv.t)}</span>`;
     const label = `${c.name}${n ? ', 안 읽은 메시지 ' + n + '개' : ''}`;
