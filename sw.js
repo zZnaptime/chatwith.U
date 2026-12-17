@@ -3,7 +3,7 @@
 //  서비스워커 · 오프라인 캐시 + 푸시 알림
 //  푸시는 내용 없이 오고, 여기서 서버의 /api/peek을 읽어 알림을 띄웁니다.
 // =====================================================================
-const CACHE = 'cc-app-v44';
+const CACHE = 'cc-app-v45';
 const ASSETS = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -19,6 +19,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // 안내 페이지(/guide)는 앱과 상관없으니 건드리지 않음
+  if (/^\/guide(\/|$)/.test(url.pathname)) return;
   // 네트워크 우선, 실패하면 캐시. 브라우저 캐시에 남은 예전 파일 대신 항상 서버에 새 버전이 있는지 확인
   e.respondWith(fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
     const copy = res.clone();
