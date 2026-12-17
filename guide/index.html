@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chatwith.U · 업데이트 안내</title>
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<meta name="description" content="캐릭터 메신저 Chatwith.U(챗윗유)의 업데이트 가이드">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+<!-- ═══════════════════════════════════════════════
+     Chatwith.U — 업데이트 안내 · worker.js 복사
+     ★ 업데이트 내용은 update.js, 서버 코드는 worker.js 파일만 바꿔 올리면 됩니다
+     ★ 링크 · 이미지 설정은 맨 아래 <script> 안에서 바꿉니다
+═══════════════════════════════════════════════ -->
+<style>
+:root{
+--p:#2FA4DE;--p2:#1C86C2;--k:#0E0F12;
+--g1:#F3F4F6;--g2:#E4E6EA;--g3:#C8CCD3;--g4:#8B919A;--sub:#6A7079;--bg:#EEEFF2;
+--font:"Pretendard Variable","Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+--wide:min(760px,calc(100vw - 32px));
+--ease:cubic-bezier(.22,.8,.3,1);
+--glass-bg:rgba(255,255,255,.55);
+--glass-in:inset 0 0 0 1px rgba(255,255,255,.95),inset 0 1px 0 #fff;
+--glass-out:0 30px 60px -36px rgba(14,15,18,.45);
+--rad:28px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:rgba(14,15,18,.55) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(14,15,18,.55);border-radius:999px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--p);background-clip:padding-box}
+body{
+margin:0;min-height:100vh;font-family:var(--font);color:var(--k);letter-spacing:-.03em;word-break:keep-all;overflow-x:hidden;
+background-color:var(--bg);
+background-image:
+radial-gradient(38% 30% at 18% 12%,rgba(47,164,222,.2),transparent 70%),
+radial-gradient(30% 26% at 88% 46%,rgba(47,164,222,.14),transparent 70%),
+radial-gradient(34% 26% at 30% 88%,rgba(14,15,18,.05),transparent 70%),
+radial-gradient(circle,rgba(14,15,18,.1) 1px,transparent 1.4px);
+background-size:auto,auto,auto,22px 22px;background-attachment:fixed;
+-webkit-tap-highlight-color:transparent;
+}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+/* 네 귀퉁이 십자 */
+body::after{
+content:"";position:fixed;inset:14px;z-index:1;opacity:.45;pointer-events:none;
+background:
+linear-gradient(var(--k),var(--k)) 0 8px/16px 1px no-repeat,linear-gradient(var(--k),var(--k)) 8px 0/1px 16px no-repeat,
+linear-gradient(var(--k),var(--k)) 100% 8px/16px 1px no-repeat,linear-gradient(var(--k),var(--k)) calc(100% - 8px) 0/1px 16px no-repeat,
+linear-gradient(var(--k),var(--k)) 0 calc(100% - 8px)/16px 1px no-repeat,linear-gradient(var(--k),var(--k)) 8px 100%/1px 16px no-repeat,
+linear-gradient(var(--k),var(--k)) 100% calc(100% - 8px)/16px 1px no-repeat,linear-gradient(var(--k),var(--k)) calc(100% - 8px) 100%/1px 16px no-repeat;
+}
+.glass{background:var(--glass-bg);-webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);box-shadow:var(--glass-in),var(--glass-out)}
+.chip{display:inline-flex;align-items:center;padding:6px 11px 6px 22px;border-radius:999px;white-space:nowrap;
+font:800 10px/1 var(--font);letter-spacing:-.01em;color:#fff;background:radial-gradient(circle,var(--p) 0 3.2px,transparent 3.6px) 10px 50%/8px 8px no-repeat,var(--k)}
+
+/* ══ 위 꼬리표 ══ */
+.tb-fade{position:fixed;z-index:29;left:0;right:0;top:0;height:calc(96px + env(safe-area-inset-top,0px));pointer-events:none;opacity:0;transition:opacity .35s;
+background:linear-gradient(180deg,rgba(238,239,242,.94) 0%,rgba(238,239,242,.78) 45%,rgba(238,239,242,0) 100%);
+-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-mask:linear-gradient(180deg,#000 55%,transparent);mask:linear-gradient(180deg,#000 55%,transparent)}
+body.scrolled .tb-fade{opacity:1}
+.topbar{position:fixed;z-index:30;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
+width:min(1040px,calc(100vw - 32px));height:48px;display:flex;align-items:center;justify-content:space-between;gap:10px;pointer-events:none;white-space:nowrap}
+.topbar > *{pointer-events:auto}
+.tb-l{display:flex;align-items:center;gap:10px;min-width:0}
+.tb-tag{position:relative;flex:none;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 14px 0 22px;border-radius:6px 16px 16px 6px;
+background:var(--k);color:#fff;font-size:11.5px;font-weight:900;letter-spacing:-.02em;box-shadow:3px 3px 0 var(--g3);text-decoration:none;
+transform-origin:11px 50%;transition:transform .55s cubic-bezier(.34,1.56,.64,1),box-shadow .3s}
+.tb-tag::before{content:"";position:absolute;left:8px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--bg)}
+.tb-tag svg{width:10px;height:10px;transition:transform .6s var(--ease)}
+.tb-tag:hover{transform:rotate(-4deg) translateY(-1px);box-shadow:4px 5px 0 var(--g3)}
+.tb-tag:hover svg{transform:rotate(90deg) scale(1.15)}
+.tb-meta{font-size:10px;font-weight:700;color:var(--sub);letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis}
+.tb-go{flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:12px;background:#fff;color:var(--k);text-decoration:none;
+font-size:12px;font-weight:800;box-shadow:inset 0 0 0 1px rgba(14,15,18,.1),0 8px 20px -14px rgba(14,15,18,.4);transition:background .2s,color .2s}
+.tb-go svg{width:11px;height:11px}
+.tb-go:hover{background:var(--k);color:#fff}
+
+#page{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:22px;
+padding:calc(92px + env(safe-area-inset-top,0px)) 0 calc(24px + env(safe-area-inset-bottom,0px))}
+.wide{width:var(--wide)}
+
+/* ══ 히어로 ══ */
+.hero{position:relative;padding:32px 34px 30px;border-radius:var(--rad)}
+.hero-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tag-beta{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;background:rgba(47,164,222,.12);color:var(--p2);
+box-shadow:inset 0 0 0 1px rgba(47,164,222,.3);font-size:10.5px;font-weight:900;letter-spacing:.02em}
+.title{margin:16px 0 0;font-size:clamp(25px,4.2vw,34px);line-height:1.26;font-weight:900;letter-spacing:-.05em}
+.title em{font-style:normal;color:var(--p)}
+.lead{margin:12px 0 0;font-size:14.5px;line-height:1.7;color:#4A505A}
+.lead b{color:var(--k)}
+.browsers{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.browsers span{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px 0 9px;border-radius:999px;background:rgba(255,255,255,.8);
+box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);font-size:11.5px;font-weight:800;color:#3A3F47}
+.browsers span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--p)}
+.browsers span.no{color:var(--g4)}
+.browsers span.no::before{background:var(--g3)}
+
+/* ══ 다운로드 티켓 ══ */
+.dl{position:relative;margin-top:24px;--sw:210px}
+.dl-sh{position:absolute;inset:0;border-radius:22px;box-shadow:0 22px 40px -26px rgba(14,15,18,.45);pointer-events:none}
+.dl-tk{position:relative;display:flex;align-items:stretch;border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);
+--nx:calc(100% - var(--sw) - .75px);
+-webkit-mask:radial-gradient(circle 9px at var(--nx) 0,transparent 9px,#000 9.5px),radial-gradient(circle 9px at var(--nx) 100%,transparent 9px,#000 9.5px);
+-webkit-mask-composite:source-in;
+mask:radial-gradient(circle 9px at var(--nx) 0,transparent 9px,#000 9.5px),radial-gradient(circle 9px at var(--nx) 100%,transparent 9px,#000 9.5px);
+mask-composite:intersect}
+.dl-main{flex:1;min-width:0;padding:20px 22px 18px;display:flex;flex-direction:column;gap:12px}
+.dl-name{display:flex;align-items:center;gap:12px}
+.dl-ic{flex:none;width:44px;height:44px;border-radius:13px;background:var(--k);color:var(--p);display:grid;place-items:center;box-shadow:3px 3px 0 var(--g3)}
+.dl-ic svg{width:22px;height:22px}
+.dl-name b{display:block;font-size:17px;font-weight:900;letter-spacing:-.05em}
+.dl-name small{display:block;margin-top:2px;font-size:11.5px;font-weight:700;color:var(--sub)}
+.dl-spec{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:4px 22px;font-size:11px;font-weight:700;color:var(--g4)}
+.dl-spec b{display:block;margin-top:3px;font-size:13px;font-weight:900;color:var(--k);letter-spacing:-.03em}
+.dl-perf{flex:none;width:0;margin:14px 0;border-left:1.5px dashed rgba(14,15,18,.22)}
+.dl-stub{flex:none;width:var(--sw);padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.dl-no{display:flex;align-items:baseline;justify-content:space-between}
+.dl-no span{font-size:9.5px;font-weight:800;color:var(--g4)}
+.dl-no b{font-size:24px;font-weight:900;letter-spacing:-.05em;line-height:1}
+.dl-bc{height:12px;background:repeating-linear-gradient(90deg,var(--k) 0 2px,transparent 2px 4px,var(--k) 4px 5px,transparent 5px 8px)}
+.dl-btn{-webkit-appearance:none;appearance:none;border:0;width:100%;display:flex;align-items:center;justify-content:center;gap:7px;height:44px;border-radius:999px;background:var(--p);color:#fff;
+font:800 14px/1 var(--font);letter-spacing:-.02em;text-decoration:none;box-shadow:0 12px 22px -12px rgba(47,164,222,.9);transition:transform .2s,background .2s}
+.dl-btn svg{width:14px;height:14px}
+.dl-btn:hover{background:var(--k);transform:translateY(-2px)}
+.dl-btn:active{transform:scale(.98)}
+.dl-chip{position:absolute;z-index:2;left:20px;top:-11px}
+
+/* ══ 구역 공통 ══ */
+.sec{padding:30px 34px 30px;border-radius:var(--rad)}
+.sec-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sec-no{font:900 12px/1 var(--font);color:var(--p);letter-spacing:.02em}
+.sec-title{margin:0;font-size:21px;font-weight:900;letter-spacing:-.05em}
+.sec-desc{margin:8px 0 0;font-size:13.5px;line-height:1.65;color:var(--sub)}
+
+/* ══ 이렇게 써요 (미리보기) ══ */
+.demo{position:relative;margin-top:18px;padding:22px 22px 70px;border-radius:20px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);overflow:hidden}
+.demo-bar{display:flex;align-items:center;gap:5px;margin:-8px 0 14px}
+.demo-bar i{width:8px;height:8px;border-radius:50%;background:var(--g2)}
+.demo-bar span{margin-left:8px;flex:1;height:20px;border-radius:999px;background:var(--g1);font-size:10px;font-weight:700;color:var(--g4);display:flex;align-items:center;padding:0 10px}
+.demo p{margin:0;font-size:14px;line-height:1.9;color:#3A3F47}
+.demo mark{background:rgba(47,164,222,.28);color:var(--k);border-radius:2px;padding:1px 0}
+.bub{position:absolute;left:clamp(22px,30%,240px);bottom:20px;display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:#fff;
+border:1px solid rgba(0,0,0,.08);box-shadow:0 6px 22px rgba(20,40,60,.18),0 1px 3px rgba(0,0,0,.08);font-size:12.5px;font-weight:700;letter-spacing:-.02em;
+animation:bubIn 3.6s var(--ease) infinite}
+.bub span{height:28px;padding:1px 11px 0;border-radius:999px;display:inline-flex;align-items:center;color:#3A3F47;white-space:nowrap}
+.bub .m{background:var(--p);color:#fff}
+.bub .s{width:1px;height:16px;padding:0;background:#e2e8f0;margin:0 2px}
+.bub .l{color:#94a3b8;font-size:11px;padding:1px 2px 0 4px}
+.bub .c{width:28px;padding:1px 0 0;justify-content:center;border:1px solid #dbe7f0;font-size:12px}
+@keyframes bubIn{0%,8%{opacity:0;transform:translateY(6px) scale(.96)}16%,88%{opacity:1;transform:none}100%{opacity:0}}
+.uses{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.use{padding:14px 14px 13px;border-radius:16px;background:rgba(255,255,255,.75);box-shadow:inset 0 0 0 1px rgba(14,15,18,.07)}
+.use b{display:inline-flex;align-items:center;height:26px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:800;background:#fff;color:#3A3F47;box-shadow:inset 0 0 0 1px rgba(14,15,18,.12)}
+.use b.m{background:var(--p);color:#fff;box-shadow:none}
+.use p{margin:9px 0 0;font-size:12px;line-height:1.6;color:var(--sub)}
+
+/* ══ 설치 순서 ══ */
+.tabs{display:inline-flex;padding:3px;margin-top:16px;border-radius:999px;background:rgba(14,15,18,.06)}
+.tabs button{border:0;background:none;height:32px;padding:0 16px;border-radius:999px;font-size:12.5px;font-weight:800;color:var(--sub);transition:background .2s,color .2s}
+.tabs button.on{background:var(--k);color:#fff}
+.steps{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:10px;counter-reset:st}
+.step{position:relative;display:block;padding:16px 18px 16px 64px;border-radius:18px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.step-no{position:absolute;left:16px;top:16px;width:34px;height:34px;border-radius:11px;background:var(--k);color:#fff;display:grid;place-items:center;font:900 13px/1 var(--font);box-shadow:3px 3px 0 var(--g3)}
+.step h3{margin:7px 0 4px;font-size:15px;font-weight:900;letter-spacing:-.04em}
+.step p{margin:2px 0 0;font-size:13px;line-height:1.65;color:#4A505A}
+.step p b{color:var(--k)}
+.step .warn{display:block;margin-top:6px;font-size:12px;color:#B4232A;font-weight:700}
+.copy{display:flex;align-items:center;gap:8px;margin-top:9px;max-width:360px;padding:5px 5px 5px 14px;border-radius:12px;background:var(--g1);box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.copy code{flex:1;min-width:0;font:700 13px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:0;color:var(--k);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copy button{flex:none;height:30px;padding:0 12px;border:0;border-radius:9px;background:var(--k);color:#fff;font-size:12px;font-weight:800;transition:background .2s}
+.copy button:hover,.copy button.ok{background:var(--p)}
+/* 작은 그림들 */
+.mini{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:9px}
+.mini-sw{display:inline-flex;align-items:center;gap:9px;height:34px;padding:0 12px;border-radius:10px;background:var(--g1);font-size:12px;font-weight:800;color:#3A3F47;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.mini-sw i{position:relative;width:34px;height:20px;border-radius:999px;background:var(--p)}
+.mini-sw i::after{content:"";position:absolute;top:3px;right:3px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(14,15,18,.25)}
+.mini-btn{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;background:#fff;color:#1a73e8;font-size:12px;font-weight:800;box-shadow:inset 0 0 0 1px rgba(14,15,18,.18)}
+.tree{margin-top:9px;padding:10px 14px;border-radius:12px;background:var(--g1);box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);font:600 12px/1.75 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:0;color:#4A505A}
+.tree .ok{color:var(--p2);font-weight:800}
+.tree .dim{color:var(--g4)}
+.tree em{font-style:normal;font-family:var(--font);font-weight:800;font-size:11px;color:var(--p2);margin-left:6px;letter-spacing:-.02em}
+[data-b="whale"] .only-chrome,[data-b="chrome"] .only-whale{display:none}
+
+/* ══ 사이트 관리 ══ */
+.how2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.card2{padding:16px;border-radius:18px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.card2 i{font-style:normal;font:900 10px/1 var(--font);color:var(--p);letter-spacing:.04em}
+.card2 h3{margin:7px 0 0;font-size:15px;font-weight:900;letter-spacing:-.04em}
+.card2 p{margin:5px 0 0;font-size:12.5px;line-height:1.65;color:#4A505A}
+.card2 p b{color:var(--k)}
+.path{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:10px}
+.path span{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:8px;background:var(--g1);box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);font-size:11.5px;font-weight:800;color:#3A3F47;white-space:nowrap}
+.path em{font-style:normal;color:var(--g4);font-size:11px;font-weight:800}
+/* 팝업 미리보기 */
+.pop{margin-top:12px;padding:12px;border-radius:16px;background:#EEEFF2;box-shadow:inset 0 0 0 1px rgba(14,15,18,.06)}
+.pop-card{padding:12px 13px;border-radius:13px;background:#fff;box-shadow:0 0 0 1px rgba(14,15,18,.07),0 12px 24px -18px rgba(14,15,18,.5)}
+.pop-l{font-size:9.5px;font-weight:900;color:var(--p);letter-spacing:.06em}
+.pop-h{margin-top:3px;font-size:14px;font-weight:900;letter-spacing:-.04em}
+.pop-s{display:inline-flex;align-items:center;gap:5px;margin-top:4px;font-size:10.5px;font-weight:700;color:var(--sub)}
+.pop-s::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--g3)}
+.pop-b{display:flex;align-items:center;justify-content:center;height:32px;margin-top:10px;border-radius:999px;background:var(--p);color:#fff;font-size:11.5px;font-weight:800;box-shadow:0 10px 18px -10px rgba(47,164,222,.9)}
+.sites{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.sites span{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px 0 6px;border-radius:999px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);font-size:12px;font-weight:800;color:#3A3F47}
+.sites span i{font-style:normal;width:18px;height:18px;border-radius:6px;background:var(--g1);color:var(--sub);display:grid;place-items:center;font-size:9.5px;font-weight:900;text-transform:uppercase}
+.sites-cap{display:flex;align-items:center;gap:8px;margin-top:22px;font-size:13.5px;font-weight:900;letter-spacing:-.04em}
+.sites-cap small{font-size:11.5px;font-weight:700;color:var(--sub)}
+/* 기본 사이트 접기 · 펼치기 */
+.sites-fold{margin-top:22px;border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.sites-fold > summary{list-style:none;margin:0;padding:14px 16px;cursor:pointer;user-select:none}
+.sites-fold > summary::-webkit-details-marker{display:none}
+.sites-fold .fold-hint{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:800;color:var(--p2)}
+.sites-fold .fold-hint::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .3s var(--ease)}
+.sites-fold[open] .fold-hint::after{transform:rotate(225deg) translate(-2px,-2px)}
+.sites-fold > summary:hover .fold-hint{color:var(--k)}
+.sites-fold .sites{margin:0;padding:0 16px 16px}
+.mgr{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.mgr li{display:flex;gap:12px;align-items:flex-start;padding:13px 15px;border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.mgr li b.k{flex:none;width:132px;font-size:13px;font-weight:900;letter-spacing:-.04em;padding-top:1px}
+.mgr li span{font-size:12.5px;line-height:1.65;color:#4A505A}
+.mgr li span b{color:var(--k)}
+.perm{display:flex;gap:12px;align-items:center;margin-top:12px;padding:13px 15px;border-radius:16px;background:rgba(47,164,222,.08);box-shadow:inset 0 0 0 1px rgba(47,164,222,.22);font-size:12.5px;line-height:1.6;color:#3A3F47}
+.perm b{color:var(--k)}
+.perm .mini-btn{flex:none}
+
+/* ══ 업데이트 ══ */
+.upd{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.upd div{position:relative;padding:16px 14px 14px;border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.upd i{font-style:normal;font:900 10px/1 var(--font);color:var(--p);letter-spacing:.04em}
+.upd b{display:block;margin-top:7px;font-size:13.5px;font-weight:900;letter-spacing:-.04em}
+.upd p{margin:5px 0 0;font-size:12px;line-height:1.6;color:var(--sub)}
+
+/* ══ 자주 묻는 것 ══ */
+.faq{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.faq details{border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);overflow:hidden}
+.faq summary{list-style:none;display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;font-size:14px;font-weight:800;letter-spacing:-.04em}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::before{content:"Q";flex:none;width:22px;height:22px;border-radius:7px;background:var(--g1);color:var(--p2);display:grid;place-items:center;font:900 11px/1 var(--font)}
+.faq summary::after{content:"";flex:none;margin-left:auto;width:8px;height:8px;border-right:2px solid var(--g4);border-bottom:2px solid var(--g4);transform:rotate(45deg) translateY(-2px);transition:transform .3s var(--ease)}
+.faq details[open] summary::after{transform:rotate(225deg) translate(-2px,-2px)}
+.faq details p{margin:0;padding:0 16px 15px 48px;font-size:13px;line-height:1.7;color:#4A505A}
+.faq details p b{color:var(--k)}
+
+/* 공지 계정 */
+.sns{display:flex;align-items:center;gap:10px;padding:12px 16px 12px 12px;border-radius:16px;background:rgba(47,164,222,.08);box-shadow:inset 0 0 0 1px rgba(47,164,222,.22);
+color:var(--k);text-decoration:none;transition:background .18s,box-shadow .18s}
+.sns:hover{background:rgba(47,164,222,.14);box-shadow:inset 0 0 0 1px rgba(47,164,222,.45)}
+.sns-icon{width:30px;height:30px;flex-shrink:0;border-radius:50%;background:var(--k);color:#fff;display:grid;place-items:center;overflow:hidden}
+.sns-icon img{width:100%;height:100%;object-fit:cover;display:block}
+.sns-icon.has-img{background:transparent}
+.sns-text{flex:1;font-size:13px;font-weight:600;color:#3A3F47;line-height:1.5}
+.sns-text b{color:var(--p);font-weight:900}
+.sns-arrow{flex-shrink:0;color:var(--p)}
+.sns.notice-only,.sns.notice-only:hover{cursor:default;background:rgba(47,164,222,.08);box-shadow:inset 0 0 0 1px rgba(47,164,222,.22)}
+
+.foot{margin-top:4px;padding:10px 18px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:-.02em;color:var(--sub);
+background:rgba(255,255,255,.45);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.85)}
+.foot b{color:var(--k)}
+.big{width:min(1040px,calc(100vw - 32px));margin:0 auto;text-align:center;font:900 clamp(56px,12vw,150px)/.82 "Pretendard",var(--font);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;
+color:transparent;-webkit-text-stroke:1px rgba(14,15,18,.2);-webkit-mask:linear-gradient(180deg,#000 30%,transparent 95%);mask:linear-gradient(180deg,#000 30%,transparent 95%);user-select:none}
+
+/* ══ 오른쪽 목차 (넓은 PC 화면에서만) ══ */
+.toc{position:fixed;z-index:20;top:50%;left:calc(50% + 380px + 36px);transform:translateY(-50%);width:188px;padding:20px 12px 12px;border-radius:22px;display:none}
+.toc .chip{position:absolute;left:14px;top:-11px}
+.toc ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.toc a{position:relative;display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:12px;text-decoration:none;font-size:12.5px;font-weight:800;letter-spacing:-.03em;color:var(--sub);transition:background .2s,color .2s}
+.toc a i{font-style:normal;flex:none;min-width:18px;white-space:nowrap;font:900 10px/1 var(--font);color:var(--g4);letter-spacing:.02em;transition:color .2s}
+.toc a:hover{background:rgba(255,255,255,.8);color:var(--k)}
+.toc a.on{background:#fff;color:var(--k);box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.toc a.on i{color:var(--p)}
+.toc a.on::after{content:"";position:absolute;right:10px;width:6px;height:6px;border-radius:50%;background:var(--p);box-shadow:0 0 0 3px rgba(47,164,222,.18)}
+.toc-hr{display:block;height:0;margin:10px 4px;border-top:1.5px dashed rgba(14,15,18,.14)}
+.toc .toc-dl{display:flex;align-items:center;justify-content:center;gap:6px;height:36px;border-radius:999px;background:var(--p);color:#fff;text-decoration:none;font-size:12px;font-weight:800;box-shadow:0 10px 18px -10px rgba(47,164,222,.9);transition:background .2s}
+.toc .toc-dl svg{width:12px;height:12px}
+.toc .toc-dl:hover{background:var(--k);color:#fff}
+@media (min-width:1340px){.toc{display:block}}
+.hero,.sec{scroll-margin-top:140px}
+
+.toast{position:fixed;z-index:60;left:50%;bottom:calc(26px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);padding:11px 16px;border-radius:999px;background:var(--k);color:#fff;
+font-size:12.5px;font-weight:700;letter-spacing:-.03em;opacity:0;pointer-events:none;transition:opacity .3s,transform .4s var(--ease)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:640px){
+  .tb-meta{display:none}
+  .hero{padding:24px 18px 22px}
+  .lead{font-size:13.5px}
+  .sec{padding:24px 16px}
+  .dl{--sw:0px}
+  .dl-tk{flex-direction:column;-webkit-mask:none;mask:none}
+  .dl-perf{width:auto;height:0;margin:0 16px;border-left:0;border-top:1.5px dashed rgba(14,15,18,.22)}
+  .dl-stub{width:auto}
+  .dl-spec{grid-template-columns:repeat(3,1fr);gap:4px 10px}
+  .uses,.upd,.how2{grid-template-columns:1fr}
+  .mgr li{flex-direction:column;gap:3px}
+  .perm{flex-direction:column;align-items:flex-start}
+  .bub{left:16px}
+  .step{padding:14px 14px 14px 58px}
+  .step-no{left:12px;top:14px}
+  .faq details p{padding-left:16px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ══ 챗윗유 전용 ══ */
+.ptabs{position:sticky;top:calc(70px + env(safe-area-inset-top,0px));z-index:25;display:flex;gap:4px;padding:5px;border-radius:999px}
+.ptabs button{flex:1;border:0;background:none;height:42px;border-radius:999px;font-size:14px;font-weight:900;letter-spacing:-.04em;color:var(--sub);transition:background .25s,color .25s}
+.ptabs button.on{background:var(--k);color:#fff}
+.ptabs button i{font-style:normal;margin-left:6px;display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--p);color:#fff;font-size:10px;font-weight:900;vertical-align:1px}
+.view[hidden]{display:none!important}
+.view{display:contents}
+/* 업데이트 목록 */
+.ul{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ul li{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.ul .t{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:22px;margin-top:1px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:.03em}
+.ul .t.new{background:var(--p);color:#fff}
+.ul .t.up{background:var(--k);color:#fff}
+.ul .t.fix{background:var(--g1);color:var(--sub);box-shadow:inset 0 0 0 1px rgba(14,15,18,.1)}
+.ul b{display:block;font-size:14.5px;font-weight:900;letter-spacing:-.04em}
+.ul p{margin:4px 0 0;font-size:12.5px;line-height:1.65;color:#4A505A}
+.ul p b{display:inline;font-size:inherit;color:var(--k)}
+.ul code,.nt code,.fe code{font:700 12px/1 var(--font);letter-spacing:-.02em;padding:2px 6px;border-radius:6px;background:var(--g1);color:var(--k)}
+/* 안내 */
+.nt{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.nt li{position:relative;padding:14px 16px 14px 46px;border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);font-size:13px;line-height:1.7;color:#4A505A}
+.nt li::before{content:"";position:absolute;left:16px;top:16px;width:18px;height:18px;border-radius:6px;background:var(--k) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%232FA4DE' d='M6 0C6.6 3.6 8.4 5.4 12 6C8.4 6.6 6.6 8.4 6 12C5.4 8.4 3.6 6.6 0 6C3.6 5.4 5.4 3.6 6 0Z'/%3E%3C/svg%3E") center/10px no-repeat}
+.nt li.must{background:rgba(47,164,222,.08);box-shadow:inset 0 0 0 1px rgba(47,164,222,.3)}
+.nt li.must::before{background-color:var(--p);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%23fff' d='M6 0C6.6 3.6 8.4 5.4 12 6C8.4 6.6 6.6 8.4 6 12C5.4 8.4 3.6 6.6 0 6C3.6 5.4 5.4 3.6 6 0Z'/%3E%3C/svg%3E")}
+.nt li b{color:var(--k)}
+.nt li strong{display:block;margin-bottom:2px;font-size:14px;font-weight:900;letter-spacing:-.04em;color:var(--k)}
+/* worker.js 올리는 법 (토글) */
+.guide{margin-top:16px;border-radius:18px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);overflow:hidden}
+.guide > summary{list-style:none;display:flex;align-items:center;gap:10px;padding:15px 16px;cursor:pointer;user-select:none;font-size:14.5px;font-weight:900;letter-spacing:-.04em}
+.guide > summary::-webkit-details-marker{display:none}
+.guide > summary .gi{flex:none;width:26px;height:26px;border-radius:8px;background:var(--k);color:var(--p);display:grid;place-items:center}
+.guide > summary .gi svg{width:14px;height:14px}
+.guide .fold-hint{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:800;color:var(--p2)}
+.guide .fold-hint::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .3s var(--ease)}
+.guide[open] .fold-hint::after{transform:rotate(225deg) translate(-2px,-2px)}
+.guide-in{padding:0 16px 16px}
+.guide-in .steps{margin-top:0}
+.guide-in .step{background:var(--g1);box-shadow:none}
+/* 기능 */
+.fe-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}
+.fe{padding:16px;border-radius:18px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08)}
+.fe-h{display:flex;align-items:center;gap:10px}
+.fe-ic{flex:none;width:34px;height:34px;border-radius:11px;background:var(--k);color:var(--p);display:grid;place-items:center;box-shadow:3px 3px 0 var(--g3)}
+.fe-ic svg{width:17px;height:17px}
+.fe h3{margin:0;font-size:15px;font-weight:900;letter-spacing:-.04em}
+.fe p{margin:9px 0 0;font-size:12.5px;line-height:1.65;color:#4A505A}
+.fe p b{color:var(--k)}
+.fe-new{margin-left:auto;font:900 9.5px/1 var(--font);letter-spacing:.04em;color:var(--p);padding:4px 7px;border-radius:999px;background:rgba(47,164,222,.12)}
+.dl-btn.ok{background:var(--k)}
+.dl-alt{display:block;text-align:center;font-size:11px;font-weight:800;color:var(--sub);text-decoration:underline;text-underline-offset:3px}
+.dl-alt:hover{color:var(--p2)}
+@media (max-width:640px){
+  .fe-grid{grid-template-columns:1fr}
+  .ptabs{top:calc(66px + env(safe-area-inset-top,0px))}
+  .ul li{flex-direction:column;gap:8px}
+}
+.sec-date{margin-left:auto;font-size:11px;font-weight:800;color:var(--g4);letter-spacing:.02em}
+.ul .t{white-space:nowrap}
+.guide.past{margin-top:10px}
+.guide.past .ul{margin-top:0}
+
+/* 아이콘: 검정 대신 연한 파랑 타일 */
+.dl-ic,.guide > summary .gi{background:linear-gradient(145deg,#E6F4FC,#CFE9F8);color:var(--p2);box-shadow:inset 0 0 0 1px rgba(47,164,222,.25)}
+/* 기능 카드 (실제 화면 + 설명 + 사용법) */
+.fx-index{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin-top:16px;border-radius:18px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);overflow:hidden}
+.fxi-col{display:flex;flex-direction:column;padding:14px 8px 10px}
+.fxi-col + .fxi-col{border-left:1px dashed rgba(14,15,18,.12)}
+.fxi-col b{display:flex;align-items:center;gap:6px;padding:0 8px 8px;font-size:12.5px;font-weight:900;letter-spacing:-.04em}
+.fxi-col b i{font-style:normal;font:900 10px/1 var(--font);color:var(--p);letter-spacing:.02em}
+.fxi-col a{position:relative;display:block;padding:6px 8px 6px 20px;border-radius:9px;font-size:12px;font-weight:700;color:#4A505A;text-decoration:none;letter-spacing:-.03em;transition:background .2s,color .2s}
+.fxi-col a::before{content:"";position:absolute;left:9px;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:var(--g3);transition:background .2s}
+.fxi-col a:hover{background:var(--g1);color:var(--k)}
+.fxi-col a:hover::before{background:var(--p)}
+.fx-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.fx{min-width:0;display:flex;flex-direction:column;border-radius:20px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.08);overflow:hidden;scroll-margin-top:140px}
+.fx.fx-wide{grid-column:1/-1}
+.fx-shot{min-width:0;width:100%;margin:0;aspect-ratio:390/340;background:#F1F3F6;display:flex;align-items:center;justify-content:center;overflow:hidden;border-bottom:1px solid rgba(14,15,18,.06)}
+.fx.fx-wide .fx-shot{aspect-ratio:auto}
+.fx-shot img{display:block;width:100%;height:100%;min-width:0;max-width:100%;object-fit:contain}
+.fx.fx-wide .fx-shot{padding:16px 0 0}
+.fx.fx-wide .fx-shot img{width:100%;height:min(460px,60vw);object-fit:contain}
+.fx-body{padding:14px 16px 16px;display:flex;flex-direction:column;flex:1}
+.fx-body h3{display:flex;align-items:center;gap:8px;margin:0;font-size:15.5px;font-weight:900;letter-spacing:-.04em}
+.fx-body h3 .fe-new{margin-left:0}
+.fx-body p{margin:6px 0 0;font-size:12.5px;line-height:1.65;color:#4A505A}
+.fx-body p b{color:var(--k)}
+#findex .fx-index{margin-top:14px}
+.fx-how{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:12px}
+.fx-how span{flex:none;height:22px;padding:0 8px;border-radius:7px;background:rgba(47,164,222,.12);color:var(--p2);font-size:10.5px;font-weight:900;display:inline-flex;align-items:center}
+.fx-how em{font-style:normal;font-size:12px;font-weight:800;color:var(--k);letter-spacing:-.03em}
+.fx-how code{font:700 12px/1 var(--font);padding:2px 6px;border-radius:6px;background:var(--g1)}
+@media (max-width:640px){.fx-grid{grid-template-columns:1fr}.fx-index{grid-template-columns:1fr}.fxi-col + .fxi-col{border-left:0;border-top:1px dashed rgba(14,15,18,.12)}}
+
+/* worker.js 올리는 법: 단계별 화면 미니 그림 */
+.mk{position:relative;margin-top:12px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px rgba(14,15,18,.1);overflow:hidden;font-size:11px;font-weight:700;color:#5B626C;letter-spacing:-.02em;user-select:none}
+.mk *{box-sizing:border-box}
+.mk-bar{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-bottom:1px solid #ECEEF1;background:#FAFBFC}
+.mk-dots{display:flex;gap:4px}.mk-dots i{width:7px;height:7px;border-radius:50%;background:#DDE1E6}
+.mk-pill{height:20px;padding:0 9px;border-radius:6px;display:inline-flex;align-items:center;background:#fff;box-shadow:inset 0 0 0 1px #E1E4E8;white-space:nowrap}
+.mk-pill.blue{background:#2E6BE6;color:#fff;box-shadow:none}
+.mk-pill.ghost{background:none;box-shadow:none;color:#2E6BE6;text-decoration:underline;text-underline-offset:2px}
+.mk-sp{flex:1}
+.mk-line{height:7px;border-radius:4px;background:#EEF0F3}
+/* 강조 표시 */
+.mk-hl{position:relative;border-radius:8px;box-shadow:0 0 0 2px var(--p),0 0 0 6px rgba(47,164,222,.2)!important}
+.mk-tag{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px 0 6px;border-radius:999px;background:var(--k);color:#fff;font-size:10px;font-weight:800;white-space:nowrap}
+.mk-tag::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--p)}
+/* 1 대시보드 */
+.mk1 .mk-body{padding:14px 16px 40px}
+.mk1 .mk-search{height:26px;border-radius:8px;box-shadow:inset 0 0 0 1px #E1E4E8;display:flex;align-items:center;padding:0 10px;color:#A3A9B2;margin-bottom:12px}
+.mk1 .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.mk1 .col b{display:block;font-size:10.5px;color:#8B919A;margin-bottom:6px}
+.mk1 .row{height:30px;border-radius:8px;background:#F3F5F7;display:flex;align-items:center;justify-content:space-between;padding:0 10px;color:#1F2329}
+.mk1 .row + .row{margin-top:5px}
+.mk1 .row.dim{color:#A3A9B2;background:#F7F8FA}
+/* 2 워커 화면 */
+.mk2 .mk-head{display:flex;align-items:center;gap:6px;padding:12px 14px;border-bottom:1px solid #ECEEF1}
+.mk2 .tab{padding:5px 8px;border-radius:6px;color:#8B919A}
+.mk2 .tab.on{background:#F1F3F6;color:#1F2329}
+.mk2 .mk-canvas{height:64px;margin:34px 14px 14px;border-radius:10px;background:repeating-linear-gradient(90deg,#F5F6F8 0 1px,transparent 1px 18px),repeating-linear-gradient(0deg,#F5F6F8 0 1px,transparent 1px 18px);box-shadow:inset 0 0 0 1px #ECEEF1}
+/* 3 코드 편집 */
+.mk3 .mk-split{display:grid;grid-template-columns:1.4fr 1fr;height:150px}
+.mk3 .code{position:relative;padding:10px 12px;border-right:1px solid #ECEEF1;display:flex;flex-direction:column;gap:6px}
+.mk3 .code .ln{display:flex;gap:8px;align-items:center}
+.mk3 .code .ln i{flex:none;width:18px;font-style:normal;font-size:9px;color:#B6BCC4;text-align:right}
+.mk3 .code .ln span{height:6px;border-radius:3px;background:#E8EBEF}
+.mk3 .code.mk-hl{border-radius:0;box-shadow:inset 0 0 0 2px var(--p),inset 0 0 0 6px rgba(47,164,222,.15)!important}
+.mk3 .prev{background:#FAFBFC;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.mk3 .keys{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.94);box-shadow:0 6px 16px -8px rgba(14,15,18,.35),inset 0 0 0 1px #E1E4E8;color:#1F2329;white-space:nowrap}
+.mk3 .keys kbd{font:800 10.5px/1 var(--font);padding:4px 6px;border-radius:5px;background:#F1F3F6;box-shadow:inset 0 -1px 0 #D9DDE2}
+/* 4 Deploy */
+.mk4 .mk-bar{height:46px}
+.mk4 .mk-pill{height:26px;font-size:11.5px}
+.mk4 .mk-url{margin:36px 14px 14px;height:26px;border-radius:8px;box-shadow:inset 0 0 0 1px #E1E4E8;display:flex;align-items:center;padding:0 10px;color:#A3A9B2}
+@media (max-width:640px){
+  .step .mk{margin-left:-44px}
+  .mk1 .cols{grid-template-columns:1fr 1fr}.mk1 .cols .col:last-child{display:none}
+  .mk2 .tab:not(.on),.mk2 .inv{display:none}
+  .mk3 .mk-split{grid-template-columns:1fr}.mk3 .prev{display:none}.mk3 .mk-pill.ghost,.mk3 .mk-pill:first-child{display:none}
+  .mk4 .mk-pill:first-child,.mk4 .mk-pill.ghost{display:none}
+  .mk4 .mk-url{font-size:10px}
+}
+</style>
+</head>
+<body>
+
+<div class="tb-fade" aria-hidden="true"></div>
+<header class="topbar">
+  <div class="tb-l">
+    <a class="tb-tag" id="homeLink" href="../">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path fill="#2FA4DE" d="M6 0C6.6 3.6 8.4 5.4 12 6C8.4 6.6 6.6 8.4 6 12C5.4 8.4 3.6 6.6 0 6C3.6 5.4 5.4 3.6 6 0Z"/></svg>PpLE STATION
+    </a>
+    <span class="tb-meta">SERVICE  ·  Chatwith.U</span>
+  </div>
+  <a class="tb-go" id="appLink" href="http://chat.purewith.me/" target="_blank" rel="noopener">채팅 열기<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4"/></svg></a>
+</header>
+
+<main id="page">
+
+  <!-- 히어로 + worker.js 복사 -->
+  <section class="hero wide glass" id="top" data-toc="worker.js 복사">
+    <div class="hero-top">
+      <span class="chip">Chatwith.U</span>
+      <span class="tag-beta" id="stageTag">UPDATE</span>
+    </div>
+    <h1 class="title">Chatwith.U <em>업데이트</em> 안내</h1>
+    <p class="lead">캐릭터와 메신저 형식으로 대화하는 <b>Chatwith.U(챗윗유)</b>입니다.</p>
+    <div class="browsers">
+      <span>아이폰 웹앱</span><span>PC 브라우저</span>
+    </div>
+
+    <div class="dl">
+      <div class="dl-sh"></div>
+      <div class="dl-tk">
+        <div class="dl-main">
+          <div class="dl-name">
+            <span class="dl-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M13.5 4.5l-3 15"/></svg></span>
+            <span><b>worker.js</b><small>Cloudflare Worker Server</small></span>
+          </div>
+          <div class="dl-spec">
+            <span>UPDATE<b id="ver">-</b></span>
+            <span>LINES<b id="lines">-</b></span>
+            <span>SIZE<b id="size">-</b></span>
+          </div>
+        </div>
+        <div class="dl-perf"></div>
+        <div class="dl-stub">
+          <div class="dl-no"><span>ONE CLICK</span><b>COPY</b></div>
+          <button type="button" class="dl-btn" id="copyBtn" disabled>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>
+            <span id="copyLabel">불러오는 중…</span>
+          </button>
+          <a class="dl-alt" id="dlLink" href="./worker.js" download="worker.js">파일로 받기</a>
+        </div>
+      </div>
+      <span class="chip dl-chip">WORKER.JS</span>
+    </div>
+  </section>
+
+  <!-- 탭 -->
+  <nav class="ptabs wide glass" role="tablist" aria-label="보기 선택">
+    <button type="button" class="on" data-view="update" role="tab" aria-selected="true">이번 업데이트<i id="updCount"></i></button>
+    <button type="button" data-view="feature" role="tab" aria-selected="false">기능 소개</button>
+  </nav>
+
+  <!-- ═══════════ 이번 업데이트 ═══════════ -->
+  <div class="view" data-view="update">
+
+    <section class="sec wide glass" id="notice">
+      <div class="sec-head"><span class="sec-no">01</span><h2 class="sec-title">업데이트 전 확인</h2></div>
+      <p class="sec-desc" id="noticeDesc"></p>
+      <ul class="nt" id="noticeList"></ul>
+
+      <details class="guide">
+        <summary><span class="gi" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7 3 12l5 5M16 7l5 5-5 5"/></svg></span>worker.js 올리는 법<span class="fold-hint">펼쳐 보기</span></summary>
+        <div class="guide-in">
+          <ol class="steps">
+            <li class="step"><span class="step-no">1</span><h3>Cloudflare 접속</h3><p>Cloudflare에 로그인한 뒤 <b>Workers</b>에서 <b>Chatwith-u</b>를 눌러 들어갑니다.</p><div class="mk mk1" aria-hidden="true"><div class="mk-bar"><span class="mk-dots"><i></i><i></i><i></i></span><span class="mk-sp"></span></div><div class="mk-body">
+  <div class="mk-search">Search</div>
+  <div class="cols"><div class="col"><b>Domains ›</b><div class="row dim">+ Add a domain</div></div>
+  <div class="col"><b>Workers ›</b><div class="row mk-hl">Chatwith-u<span>›</span><span class="mk-tag" style="right:0;top:calc(100% + 8px)">여기 클릭</span></div></div>
+  <div class="col"><b>Recents</b><div class="row dim">…</div><div class="row dim">…</div></div></div></div></div></li>
+            <li class="step"><span class="step-no">2</span><h3>Edit code 누르기</h3><p>화면 오른쪽 위의 <b>Edit code</b>를 누릅니다.</p><div class="mk mk2" aria-hidden="true"><div class="mk-head"><span class="tab on">Overview</span><span class="tab">Metrics</span><span class="tab">Settings</span><span class="mk-sp"></span>
+  <span class="mk-pill inv">Invite</span><span class="mk-pill mk-hl">&lt;/&gt; Edit code<span class="mk-tag" style="right:0;top:calc(100% + 8px)">여기 클릭</span></span><span class="mk-pill blue">Visit ↗</span></div><div class="mk-canvas"></div></div></li>
+            <li class="step"><span class="step-no">3</span><h3>코드 전체 바꾸기</h3><p>왼쪽 코드 칸을 누르고 <b>Ctrl + A</b>(맥은 ⌘ + A)로 전부 선택한 뒤, 복사한 코드를 <b>Ctrl + V</b>로 붙여넣습니다.
+              <span class="warn">⚠ 글자가 수정되지 않으면 위쪽 버전 표시가 Latest인지 확인합니다.</span></p><div class="mk mk3" aria-hidden="true"><div class="mk-bar"><span class="mk-pill">worker.js</span><span class="mk-sp"></span><span class="mk-pill">Latest ▾</span><span class="mk-pill ghost">Visit</span><span class="mk-pill blue" style="opacity:.45">Deploy</span></div>
+  <div class="mk-split"><div class="code mk-hl"><div class="ln"><i>1</i><span style="width:62%"></span></div><div class="ln"><i>2</i><span style="width:40%"></span></div><div class="ln"><i>3</i><span style="width:78%"></span></div><div class="ln"><i>4</i><span style="width:55%"></span></div><div class="ln"><i>5</i><span style="width:70%"></span></div><div class="ln"><i>6</i><span style="width:34%"></span></div><div class="ln"><i>7</i><span style="width:66%"></span></div><div class="ln"><i>8</i><span style="width:48%"></span></div><div class="keys"><kbd>Ctrl</kbd>+<kbd>A</kbd>→<kbd>Ctrl</kbd>+<kbd>V</kbd></div><span class="mk-tag" style="left:10px;bottom:10px">왼쪽 코드 칸 전체</span></div>
+  <div class="prev"><div class="mk-line" style="width:60%"></div><div class="mk-line" style="width:80%"></div><div class="mk-line" style="width:40%"></div></div></div></div></li>
+            <li class="step"><span class="step-no">4</span><h3>Deploy</h3><p>내용이 바뀌면 오른쪽 위 <b>Deploy</b> 버튼이 활성화됩니다. 누르면 세팅이 끝납니다.
+              <span class="warn">⚠ 앱을 껐다 켜거나 사이트를 새로고침해야 적용됩니다.</span></p><div class="mk mk4" aria-hidden="true"><div class="mk-bar"><span class="mk-pill">worker.js</span><span class="mk-sp"></span><span class="mk-pill">Latest ▾</span><span class="mk-pill ghost">Visit ↗</span><span class="mk-pill blue mk-hl">Deploy ▾<span class="mk-tag" style="right:0;top:calc(100% + 9px)">누르면 끝</span></span></div>
+  <div class="mk-url">https://chatwith-u.○○.workers.dev/</div></div></li>
+          </ol>
+        </div>
+      </details>
+    </section>
+
+    <section class="sec wide glass" id="changes">
+      <div class="sec-head"><span class="sec-no">02</span><h2 class="sec-title">바뀐 점</h2><span class="sec-date" id="changeDate"></span></div>
+      <p class="sec-desc" id="changeDesc"></p>
+      <ul class="ul" id="changeList"></ul>
+      <div id="pastList"></div>
+    </section>
+  </div>
+
+  <!-- ═══════════ 기능 소개 ═══════════ -->
+  <div class="view" data-view="feature" hidden>
+    <section class="sec wide glass" id="findex" data-toc="한눈에 보기" data-toc-no="00">
+      <div class="sec-head"><span class="sec-no">INDEX</span><h2 class="sec-title">기능 리스트</h2></div>
+      <p class="sec-desc">누르면 해당 기능 설명으로 이동합니다.</p>
+      <div class="fx-index"><div class="fxi-col"><b><i>01</i>대화</b><a href="#f-rooms">대화 목록</a><a href="#f-chat">말풍선 나눠 보내기</a><a href="#f-react">말풍선 반응</a><a href="#f-menu">복사 · 다시 받기 · 삭제</a><a href="#f-send">보내기 효과</a><a href="#f-emo">이모티콘</a><a href="#f-bilingual">언어 병기</a><a href="#f-act">상황 지문</a><a href="#f-time">시간 흐름</a><a href="#f-search">대화 검색</a></div><div class="fxi-col"><b><i>02</i>캐릭터 · 꾸미기</b><a href="#f-profile">프로필 · 상태메시지</a><a href="#f-charset">캐릭터 설정</a><a href="#f-memory">기억</a><a href="#f-theme">채팅 화면 2종</a><a href="#f-wall">배경 · 말풍선 장식</a></div><div class="fxi-col"><b><i>03</i>알림 · 연결</b><a href="#f-proactive">선톡</a><a href="#f-notify">푸시 알림</a><a href="#f-link">기기 연결</a><a href="#f-away">부재중 멘트</a></div></div>
+    </section>
+
+    <section class="sec wide glass" id="talk">
+      <div class="sec-head"><span class="sec-no">01</span><h2 class="sec-title">대화</h2></div>
+      <p class="sec-desc">캐릭터마다 방이 따로 있고, 실제 메신저처럼 대화합니다.</p>
+      <div class="fx-grid">
+        <article class="fx" id="f-rooms">
+          <figure class="fx-shot"><img src="./screens/rooms.png" alt="대화 목록 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>대화 목록</h3><p>캐릭터마다 방이 따로 있습니다. 대화 목록에서 방을 오가고, 안 읽은 메시지가 있는 방은 따로 표시됩니다.</p><div class="fx-how"><span>사용법</span><em>채팅방 왼쪽 위 ‹ → 오른쪽 위 작성 버튼으로 캐릭터 추가</em></div></div>
+        </article>
+        <article class="fx" id="f-chat">
+          <figure class="fx-shot"><img src="./screens/chat.png" alt="말풍선 나눠 보내기 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>말풍선 나눠 보내기</h3><p>캐릭터가 카톡하듯 말풍선 여러 개로 나눠 답합니다. 나도 줄을 바꿔 쓰면 한 줄씩 말풍선이 나뉘어 보내집니다. 사진을 보내면 사진 내용을 보고 반응합니다.</p><div class="fx-how"><span>사용법</span><em>+ 버튼 → 사진 첨부</em></div></div>
+        </article>
+        <article class="fx" id="f-react">
+          <figure class="fx-shot"><img src="./screens/react.png" alt="말풍선 반응 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>말풍선 반응</h3><p>말풍선에 하트·좋아요·ㅋㅋ 등 반응을 남깁니다. 캐릭터도 가끔 내 말풍선 중 하나를 골라 반응합니다.</p><div class="fx-how"><span>사용법</span><em>캐릭터 말풍선 길게 누르기</em></div></div>
+        </article>
+        <article class="fx" id="f-menu">
+          <figure class="fx-shot"><img src="./screens/menu.png" alt="복사 · 다시 받기 · 삭제 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>복사 · 다시 받기 · 삭제</h3><p><b>다시 받기</b>는 캐릭터의 마지막 답장 전체를 통째로 지우고 새로 받습니다. 가장 마지막 답장에서만 가능합니다. <b>삭제</b>는 고른 말풍선 하나만 삭제하며, 내 말과 캐릭터 말 모두 지울 수 있습니다. 연동된 기기 모두에서 함께 지워집니다.</p><div class="fx-how"><span>사용법</span><em>말풍선 길게 누르기 (PC는 오른쪽 클릭)</em></div></div>
+        </article>
+        <article class="fx" id="f-send">
+          <figure class="fx-shot"><img src="./screens/send.png" alt="보내기 효과 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>보내기 효과</h3><p>가려서 보내기 · 보냈다가 취소 · 크게 보내기가 가능합니다. 가린 말은 눌러야 보이고, 상대가 전송 취소한 말은 눌러서 어떤 내용이었는지 확인할 수 있습니다.</p><div class="fx-how"><span>사용법</span><em>보내기 버튼 길게 누르기</em></div></div>
+        </article>
+        <article class="fx" id="f-emo">
+          <figure class="fx-shot"><img src="./screens/emo.png" alt="이모티콘 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>이모티콘</h3><p>방마다 다른 이모티콘을 넣어서 사용할 수 있습니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 꾸미기 → 이모티콘</em></div></div>
+        </article>
+        <article class="fx" id="f-bilingual">
+          <figure class="fx-shot"><img src="./screens/bilingual.png" alt="언어 병기 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>언어 병기</h3><p>외국어 캐릭터는 원문 아래 한국어 번역이 붙고, 한국어로 보낸 내 말도 캐릭터 언어로 바뀝니다. 알림에는 원문만 보입니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 캐릭터 → 언어 병기</em></div></div>
+        </article>
+        <article class="fx" id="f-act">
+          <figure class="fx-shot"><img src="./screens/act.png" alt="상황 지문 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>상황 지문<span class="fe-new">NEW</span></h3><p>별표로 감싼 상황은 화면에 보이지 않고 캐릭터에게만 전달됩니다. 지문만 보내면 다음 말과 함께 전달됩니다.</p><div class="fx-how"><span>사용법</span><em><code>*집에 도착했다*</code></em></div></div>
+        </article>
+        <article class="fx" id="f-time">
+          <figure class="fx-shot"><img src="./screens/time.png" alt="시간 흐름 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>시간 흐름<span class="fe-new">NEW</span></h3><p>지금 시각과 대화 사이에 흐른 시간을 캐릭터가 알고 답변합니다. 기본적으로 현재 시간에 맞게 답변하기 때문에, 의도적으로 시간을 조정하고 싶은 경우 상황 지문을 활용합니다.</p><div class="fx-how"><span>사용법</span><em>자동 적용</em></div></div>
+        </article>
+        <article class="fx" id="f-search">
+          <figure class="fx-shot"><img src="./screens/search.png" alt="대화 검색 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>대화 검색</h3><p>지난 대화에서 단어를 찾습니다. 위아래 화살표로 검색 결과를 오갈 수 있습니다.</p><div class="fx-how"><span>사용법</span><em>카카오톡 테마 → 오른쪽 위 돋보기</em></div></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="sec wide glass" id="look">
+      <div class="sec-head"><span class="sec-no">02</span><h2 class="sec-title">캐릭터 · 꾸미기</h2></div>
+      <p class="sec-desc">캐릭터의 모습과 채팅 화면을 방마다 다르게 꾸밉니다.</p>
+      <div class="fx-grid">
+        <article class="fx fx-wide" id="f-profile">
+          <figure class="fx-shot"><img src="./screens/profile.png" alt="프로필 · 상태메시지 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>프로필 · 상태메시지</h3><p>프사나 이름을 누르면 프로필이 열립니다. 캐릭터가 2~5일마다 상태메시지와 배경 사진 설명을 스스로 바꿉니다. 왼쪽은 카카오톡, 오른쪽은 아이메시지 테마입니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 연결 → 상태메시지</em></div></div>
+        </article>
+        <article class="fx" id="f-charset">
+          <figure class="fx-shot"><img src="./screens/charset.png" alt="캐릭터 설정 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>캐릭터 설정</h3><p>캐릭터 프로필, 말투, 예시 대사, 내 프로필(페르소나), 기타 설정을 적습니다. 캐릭터가 답할 때 가장 기본이 되는 내용입니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 캐릭터</em></div></div>
+        </article>
+        <article class="fx" id="f-memory">
+          <figure class="fx-shot"><img src="./screens/memory.png" alt="기억 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>기억</h3><p>꼭 기억해야 할 서사나 약속을 직접 적으면 캐릭터가 참고합니다. 캐릭터 기본 설정은 위쪽 칸에 적습니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 캐릭터 → 기억</em></div></div>
+        </article>
+        <article class="fx" id="f-theme">
+          <figure class="fx-shot"><img src="./screens/theme.png" alt="채팅 화면 2종 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>채팅 화면 2종</h3><p>아이메시지와 카카오톡 테마 중에서 고릅니다. 포인트 컬러는 방마다 따로 정할 수 있습니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 꾸미기 → 채팅 화면</em></div></div>
+        </article>
+        <article class="fx" id="f-wall">
+          <figure class="fx-shot"><img src="./screens/wall.png" alt="배경 · 말풍선 장식 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>배경 · 말풍선 장식</h3><p>카카오톡 테마에서는 방마다 배경과 말풍선 장식을 넣을 수 있습니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 꾸미기 → 이 방</em></div></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="sec wide glass" id="link">
+      <div class="sec-head"><span class="sec-no">03</span><h2 class="sec-title">알림 · 연결</h2></div>
+      <p class="sec-desc">앱을 닫아도 캐릭터의 연락을 받고, 여러 기기에서 이어서 대화합니다.</p>
+      <div class="fx-grid">
+        <article class="fx" id="f-proactive">
+          <figure class="fx-shot"><img src="./screens/proactive.png" alt="선톡 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>선톡</h3><p>한동안 대화가 없으면 캐릭터가 먼저 연락합니다. 오전 9시~자정 사이, 빈도는 하루 1회~5회 중에서 고릅니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 대화 → 선톡</em></div></div>
+        </article>
+        <article class="fx" id="f-notify">
+          <figure class="fx-shot"><img src="./screens/notify.png" alt="푸시 알림 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>푸시 알림</h3><p>선톡과 답장이 앱 알림으로 옵니다. 아이폰은 홈 화면에 추가한 앱에서만 알림을 켤 수 있습니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 연결 → 알림</em></div></div>
+        </article>
+        <article class="fx" id="f-link">
+          <figure class="fx-shot"><img src="./screens/link.png" alt="기기 연결 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>기기 연결</h3><p>연결 코드를 다른 기기에 넣으면 설정, 사진, 대화 기록이 함께 연동됩니다. 코드는 백업해두는 걸 권장합니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 연결 → 기기 연결</em></div></div>
+        </article>
+        <article class="fx" id="f-away">
+          <figure class="fx-shot"><img src="./screens/away.png" alt="부재중 멘트 화면" loading="lazy"></figure>
+          <div class="fx-body"><h3>부재중 멘트</h3><p>AI 답장 한도를 다 쓰면 적어 둔 말 중 하나를 캐릭터가 대신 보내고, 한도가 풀리면 먼저 다시 연락합니다.</p><div class="fx-how"><span>사용법</span><em>설정 → 대화 → 부재중 멘트</em></div></div>
+        </article>
+      </div>
+    </section>
+  </div>
+
+  <!-- 자주 묻는 것 -->
+  <section class="sec wide glass" id="faq">
+    <div class="sec-head"><span class="sec-no">FAQ</span><h2 class="sec-title">자주 묻는 것</h2></div>
+    <div class="faq">
+      <details><summary>복사 버튼이 동작하지 않습니다</summary>
+        <p>브라우저가 복사를 막은 경우입니다. 복사 버튼 아래 <b>파일로 받기</b>로 worker.js를 내려받고, 메모장으로 열어 <b>Ctrl + A → Ctrl + C</b>로 전체 복사합니다.</p></details>
+      <details><summary>Unexpected token '...' 오류가 납니다</summary>
+        <p>코드가 중간에 잘린 채로 붙여넣어진 경우입니다. 이 페이지에서 다시 복사해 <b>전체를 덮어쓴 뒤</b> Deploy를 누릅니다. 붙여넣은 코드의 맨 마지막 줄이 <code>}</code>로 끝나는지 확인합니다.</p></details>
+      <details><summary>User location is not supported 오류가 납니다</summary>
+        <p>Cloudflare가 홍콩 서버로 연결될 때 Google AI가 막혀서 생기는 오류입니다. 와이파이와 데이터를 바꿔 보거나 잠시 뒤 다시 시도합니다. 자주 반복되면 서버 실행 위치를 미국으로 고정하는 설정이 필요하니 꼭 개인적으로 연락 부탁드립니다.</p></details>
+      <details><summary>반응·효과·지문이 반영되지 않습니다</summary>
+        <p>서버(worker.js)가 예전 버전인 경우입니다. 이 페이지에서 최신 worker.js를 복사해 다시 Deploy 합니다.</p></details>
+      <details><summary>답장을 받지 못했다는 문구가 뜹니다</summary>
+        <p>AI 서버가 붐비거나 일시적인 오류인 경우가 많습니다. <b>다시 시도</b>를 누르고, 계속 같은 오류라면 새 메시지를 하나 보냅니다.</p></details>
+      <details><summary>별표를 강조 표시로 쓰고 싶습니다</summary>
+        <p>별표로 감싼 부분은 모두 지문으로 처리되어 화면에서 사라집니다. 강조하고 싶을 때는 별표 대신 다른 기호를 사용합니다.</p></details>
+    </div>
+  </section>
+
+  <div class="sns wide notice-only" id="sns">
+    <span class="sns-icon" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" stroke-width="2.6"/></svg>
+    </span>
+    <span class="sns-text">건의 사항이나 오류 발견 시 <b>Discord</b>로 연락 부탁드립니다!</span>
+  </div>
+
+  <div class="foot">© 2026 <b>PpLE @플</b> · pureofx</div>
+  <div class="big" aria-hidden="true">CHATWITH.U</div>
+</main>
+
+<nav class="toc glass" id="toc" aria-label="목차">
+  <span class="chip">INDEX</span>
+  <ol id="tocList"></ol>
+  <i class="toc-hr" aria-hidden="true"></i>
+  <a class="toc-dl" href="#top"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>worker.js 복사</a>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script src="./update.js"></script>
+<script>
+  // ═══════════════ ★ 여기만 바꾸면 됩니다 ═══════════════
+  // 업데이트 내용은 update.js 에서, 서버 코드는 worker.js 파일만 바꿔 올리면 됩니다
+  const STAGE         = 'UPDATE';                              // '' 로 비우면 칩 사라짐
+  const WORKER_URL    = './worker.js';                         // 이 페이지와 같은 폴더에 올린 worker.js
+  const APP_URL       = 'http://chat.purewith.me/';   // 챗윗유 앱 주소
+  const HOME_URL      = 'https://purewith.me/';                                 // PpLE STATION 홈
+  // ════════════════════════════════════════════════════
+
+  const $ = (s) => document.querySelector(s);
+  const U = window.CWU_UPDATE || { date: '-', notices: [], changes: [], past: [] };
+  if (!window.CWU_UPDATE) console.warn('update.js 를 찾지 못했습니다 (index.html 과 같은 폴더에 있어야 함)');
+  const TAG = { new: 'NEW', up: 'UP', fix: 'FIX' };
+  const li = (c) => `<li><span class="t ${c.tag}">${TAG[c.tag] || c.tag}</span><div><b>${c.title}</b><p>${c.text}</p></div></li>`;
+  $('#ver').textContent = U.date;
+  $('#changeDate').textContent = U.date;
+  $('#noticeDesc').innerHTML = U.noticeDesc || '';
+  $('#changeDesc').innerHTML = U.summary || '';
+  $('#noticeList').innerHTML = (U.notices || []).map((n) => `<li${n.must ? ' class="must"' : ''}><strong>${n.title}</strong>${n.text}</li>`).join('');
+  $('#changeList').innerHTML = (U.changes || []).map(li).join('');
+  // 지난 업데이트: 접어서 보여 줌
+  $('#pastList').innerHTML = (U.past || []).map((p) => `<details class="guide past"><summary><span class="gi" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>${p.date} 업데이트<span class="fold-hint">펼쳐 보기</span></summary><div class="guide-in"><ul class="ul">${(p.changes || []).map(li).join('')}</ul></div></details>`).join('');
+  if (STAGE) $('#stageTag').textContent = STAGE; else $('#stageTag').remove();
+  $('#appLink').href = APP_URL;
+  $('#homeLink').href = HOME_URL;
+  $('#dlLink').href = WORKER_URL;
+  $('#updCount').textContent = (U.changes || []).length;
+
+  const toast = (msg) => {
+    const t = $('#toast');
+    t.textContent = msg; t.classList.add('on');
+    clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2200);
+  };
+
+  // worker.js 미리 불러 두기 (누르는 순간 바로 복사되도록)
+  let code = '';
+  const btn = $('#copyBtn'), label = $('#copyLabel');
+  const fmt = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB';
+  fetch(WORKER_URL + '?t=' + Date.now(), { cache: 'no-store' })
+    .then((r) => { if (!r.ok) throw new Error(); return r.text(); })
+    .then((t) => {
+      code = t;
+      $('#lines').textContent = t.split('\n').length.toLocaleString() + '줄';
+      $('#size').textContent = fmt(new Blob([t]).size);
+      btn.disabled = false; label.textContent = 'worker.js 복사';
+    })
+    .catch(() => { label.textContent = '불러오기 실패'; toast('코드를 불러오지 못했습니다. 파일로 받기를 사용합니다.'); });
+
+  btn.addEventListener('click', async () => {
+    if (!code) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(code); ok = true; }
+    catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = code; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+      ta.remove();
+    }
+    if (ok) {
+      btn.classList.add('ok'); label.textContent = '복사됨';
+      setTimeout(() => { btn.classList.remove('ok'); label.textContent = 'worker.js 복사'; }, 1800);
+      toast('Cloudflare Edit code 화면에 덮어쓴 뒤 Deploy를 눌러 주세요.');
+    } else toast('복사하지 못했습니다. 파일로 받기를 사용합니다.');
+  });
+
+  // worker.js 올리는 법 토글 문구
+  document.querySelectorAll('.guide').forEach((g) => g.addEventListener('toggle', () => { g.querySelector('.fold-hint').textContent = g.open ? '접기' : '펼쳐 보기'; }));
+
+  // 탭 (이번 업데이트 / 기능 소개)
+  const views = [...document.querySelectorAll('.view')];
+  const tabs = [...document.querySelectorAll('.ptabs [data-view]')];
+  const setView = (v, scroll) => {
+    views.forEach((el) => { el.hidden = el.dataset.view !== v; });
+    tabs.forEach((t) => { const on = t.dataset.view === v; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+    buildToc();
+    if (scroll) $('.ptabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  tabs.forEach((t) => t.addEventListener('click', () => setView(t.dataset.view, true)));
+
+  // 오른쪽 목차 — 지금 보이는 구역만 자동으로
+  let tocSecs = [], tocLinks = [];
+  function buildToc() {
+    tocSecs = [...document.querySelectorAll('#page section[id]')].filter((s) => !s.closest('.view[hidden]'));
+    $('#tocList').innerHTML = tocSecs.map((sec) => {
+      const no = sec.dataset.tocNo || sec.querySelector('.sec-no')?.textContent || '✦';
+      const title = sec.dataset.toc || sec.querySelector('.sec-title')?.textContent || sec.id;
+      return `<li><a href="#${sec.id}" data-id="${sec.id}"><i>${no}</i>${title}</a></li>`;
+    }).join('');
+    tocLinks = [...document.querySelectorAll('#tocList a')];
+    markToc();
+  }
+  function markToc() {
+    if (!tocSecs.length) return;
+    const y = innerHeight * 0.35;
+    let cur = tocSecs[0];
+    for (const sec of tocSecs) if (sec.getBoundingClientRect().top <= y) cur = sec;
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = tocSecs[tocSecs.length - 1];
+    tocLinks.forEach((a) => a.classList.toggle('on', a.dataset.id === cur.id));
+  }
+  addEventListener('scroll', markToc, { passive: true });
+  addEventListener('resize', markToc);
+  setView(/^#(findex|talk|look|link|f-)/.test(location.hash) ? 'feature' : 'update');
+
+  // 스크롤하면 위쪽 흐림
+  const onScroll = () => document.body.classList.toggle('scrolled', scrollY > 8);
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+</script>
+</body>
+</html>
